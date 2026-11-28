@@ -42,8 +42,11 @@ func sharingRowText(t *testing.T, out string) {
 	if len(rows) != 1 {
 		t.Fatalf("openai rows = %q", rows)
 	}
-	if got, want := strings.Join(strings.Fields(rows[0]), " "), "openai ChatGPT sign-in (token sharing) pi"; got != want {
+	if got, want := strings.Join(strings.Fields(rows[0]), " "), "openai · ChatGPT sign-in (token sharing)"; got != want {
 		t.Errorf("row = %q, want %q", got, want)
+	}
+	if !strings.Contains(out, "harnesses: pi\n") {
+		t.Errorf("no harnesses line:\n%s", out)
 	}
 	if !strings.Contains(out, "! usage not visible for this login type") {
 		t.Errorf("no note line:\n%s", out)
@@ -189,9 +192,11 @@ func TestRenderTokenSharingRow(t *testing.T) {
 	if strings.Contains(out.String(), "same account?") || !strings.Contains(out.String(), "unknown · identity unknown") {
 		t.Errorf("render:\n%s", out.String())
 	}
-	if !slices.ContainsFunc(strings.Split(out.String(), "\n"), func(l string) bool {
-		return strings.Join(strings.Fields(l), " ") == "openai ChatGPT sign-in (token sharing) pi"
+	if !slices.ContainsFunc(strings.Split(out.String(), "\n\n"), func(block string) bool {
+		return strings.Contains(block, usg.NameTokenSharing) &&
+			strings.Contains(block, "harnesses: pi") &&
+			strings.Contains(block, usg.NoteSharingNotVisible)
 	}) {
-		t.Errorf("no token-sharing row:\n%s", out.String())
+		t.Errorf("token-sharing account is not grouped with its harness and visibility warning:\n%s", out.String())
 	}
 }

@@ -59,6 +59,11 @@ A harness's own keys (`harness.<name>.*`) are written where the harness has a ma
 
 The redirect host each harness sends is in [cli.md](cli.md#oauth-redirect-hosts).
 
+OMP user-level remote MCP entries always include a transport type: a URL without
+an explicit type renders as `http`, while an explicit `sse` is preserved.
+OMP's OAuth reauthorization requires the explicit remote transport; a URL alone
+can be treated as `stdio`.
+
 ### Workspaces
 
 `agents mcp sync` (and `agents apply`, for configured workspaces) writes MCP files under a workspace root: `.mcp.json` for Claude Code, Copilot CLI and VS Code (shared, with both OAuth styles), `.codex/config.toml`, `.pi/mcp.json`, `.omp/mcp.json`, `opencode.json` (opencode 2 layout: `mcp.servers.<name>`, OAuth as `oauth.client_id` and `oauth.callback_port`) and `.agents/mcp_config.json`. In Codex's user config each workspace path is also marked `trust_level = "trusted"`.

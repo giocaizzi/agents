@@ -59,28 +59,32 @@ func renderPi(c *config.Config, b *builder) error {
 func mcpJSON(servers map[string]config.MCPServer, withPort bool) map[string]any {
 	out := make(map[string]any, len(servers))
 	for name, s := range servers {
-		e := map[string]any{}
-		setIf(e, "type", s.Type)
-		setIf(e, "url", s.URL)
-		setIf(e, "command", s.Command)
-		if len(s.Headers) > 0 {
-			e["headers"] = anyMap(s.Headers)
-		}
-		if len(s.Args) > 0 {
-			e[keyArgs] = toAnySlice(s.Args)
-		}
-		if len(s.Env) > 0 {
-			e["env"] = anyMap(s.Env)
-		}
-		oauth := map[string]any{}
-		setIf(oauth, "clientId", s.OAuth.ClientID)
-		if withPort && s.OAuth.CallbackPort != 0 {
-			oauth["callbackPort"] = s.OAuth.CallbackPort
-		}
-		if len(oauth) > 0 {
-			e["oauth"] = oauth
-		}
-		out[name] = e
+		out[name] = mcpJSONServer(s, withPort)
 	}
 	return out
+}
+
+func mcpJSONServer(s config.MCPServer, withPort bool) map[string]any {
+	e := map[string]any{}
+	setIf(e, "type", s.Type)
+	setIf(e, "url", s.URL)
+	setIf(e, "command", s.Command)
+	if len(s.Headers) > 0 {
+		e["headers"] = anyMap(s.Headers)
+	}
+	if len(s.Args) > 0 {
+		e[keyArgs] = toAnySlice(s.Args)
+	}
+	if len(s.Env) > 0 {
+		e["env"] = anyMap(s.Env)
+	}
+	oauth := map[string]any{}
+	setIf(oauth, "clientId", s.OAuth.ClientID)
+	if withPort && s.OAuth.CallbackPort != 0 {
+		oauth["callbackPort"] = s.OAuth.CallbackPort
+	}
+	if len(oauth) > 0 {
+		e["oauth"] = oauth
+	}
+	return e
 }

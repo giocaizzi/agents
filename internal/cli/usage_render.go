@@ -14,9 +14,8 @@ import (
 )
 
 const (
-	providerCol = 16
-	minNameCol  = 14
-	barWidth    = 20
+	minNameCol = 14
+	barWidth   = 20
 )
 
 // sanitize drops control characters (C0, DEL, C1, ESC and so tab and newline
@@ -142,20 +141,15 @@ func renderUsage(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time
 			perProvider[s.Provider]++
 		}
 	}
-	plan := func(s usg.Snapshot) string { return planText(s, perProvider[s.Provider] > 1) }
-	planWidth := 0
 	for _, s := range snaps {
-		planWidth = max(planWidth, term.Width(plan(s)))
-	}
-
-	for _, s := range snaps {
-		line := term.Pad(st.B+s.Provider+st.O, providerCol) +
-			term.Pad(st.M+plan(s)+st.O, planWidth+2) +
-			st.Y + strings.Join(s.Harnesses, ", ") + st.O
-		if s.Status == usg.StatusStale {
-			line += "  " + st.D + staleText(s, now) + st.O
+		fmt.Fprintf(w, "%s%s%s · %s%s%s\n", st.B, s.Provider, st.O,
+			st.M, planText(s, perProvider[s.Provider] > 1), st.O)
+		if len(s.Harnesses) > 0 {
+			fmt.Fprintf(w, "  %sharnesses:%s %s\n", st.D, st.O, strings.Join(s.Harnesses, ", "))
 		}
-		fmt.Fprintln(w, strings.TrimRight(line, " "))
+		if s.Status == usg.StatusStale {
+			fmt.Fprintf(w, "  %s%s%s\n", st.D, staleText(s, now), st.O)
+		}
 
 		for _, l := range s.Limits {
 			fmt.Fprintln(w, limitLine(st, l, nameW, now))
@@ -163,6 +157,7 @@ func renderUsage(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time
 		if msg := warning(s); msg != "" {
 			fmt.Fprintf(w, "  %s!%s %s\n", st.Y, st.O, msg)
 		}
+		fmt.Fprintln(w)
 	}
 }
 
@@ -220,7 +215,7 @@ func limitLine(st term.Style, l usg.Limit, nameW int, now time.Time) string {
 
 	var line string
 	if l.UsedPct != nil {
-		line = head + st.Bar(*l.UsedPct, barWidth) + fmt.Sprintf("  %3.0f%%", *l.UsedPct)
+		line = head + st.Bar(*l.UsedPct, barWidth) + fmt.Sprintf("  %3.0f%% used", *l.UsedPct)
 		if len(parts) > 0 {
 			line += "   " + dim(strings.Join(parts, " · "))
 		}
