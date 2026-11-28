@@ -1,6 +1,6 @@
 # Configuration reference
 
-`agents` reads one TOML file and writes the native files of every selected harness from it. This page lists every key, how the layers combine, and where files live. The committed JSON Schema is [`schema/config.schema.json`](../schema/config.schema.json); `agents schema` prints the one generated from the running binary. Every key is optional. Unset means "agents manages nothing for it". Which harnesses honour each key is in the [feature matrix](features.md).
+`agents` reads one TOML file and writes the native files of every selected harness from it. This page lists every key, how the layers combine, and where files live. The committed JSON Schema is [`schema/config.schema.json`](../schema/config.schema.json); `agents config schema` prints the one generated from the running binary. Every key is optional. Unset means "agents manages nothing for it". Which harnesses honour each key is in the [feature matrix](features.md).
 
 ## Files and directories
 
@@ -39,7 +39,7 @@ Tables merge key by key; scalars and arrays replace. `agents config show -origin
 
 The profile is chosen by `-profile`, else `AGENTS_PROFILE`, else the `profile` key; naming an undeclared profile is an error. A profile's `instructions` list and each `harness.<h>.instructions` list inside it are composition data and never merge into the config (see Instructions).
 
-Harnesses: when `harnesses` is unset in every layer, agents selects those whose home exists (`~/.claude`, `~/.copilot`, the VS Code user directory, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.gemini/antigravity-cli`). `config show -origin` reports `auto-detect`. Valid names: `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `antigravity`.
+Harnesses: when `harnesses` is unset in every layer, agents selects those whose home exists (`~/.claude`, `~/.copilot`, the VS Code user directory, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp`, `~/.gemini/antigravity-cli`). `config show -origin` reports `auto-detect`. Valid names: `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `omp`, `antigravity`.
 
 ## Variables, paths and secrets
 
@@ -52,7 +52,7 @@ Paths expand a leading `~`, `~/` or `~\` (the Windows form works on every OS) to
 Where secrets can land:
 
 - **User-level files** (`~/.claude.json`, `~/.codex/config.toml`, ...) receive expanded values. A new file is created with mode `0600`; the mode of an existing file is kept. Diffs print every expanded secret as `redacted`.
-- **Workspace files** (`agents mcp sync` and `mcp.workspaces`: `.mcp.json`, `.codex/config.toml`, `.pi/mcp.json`, `opencode.json`, `.agents/mcp_config.json`) usually get committed, so they never hold an expanded value. A `${VAR}` stays a reference where the harness expands it itself (Claude Code, Copilot CLI and VS Code in `.mcp.json`; opencode as `{env:VAR}`); for Codex, pi and Antigravity, which do not expand references in a project file, the server is skipped with a warning. A workspace with `expand_env = true` is the opt-in exception (see [MCP](#mcp)).
+- **Workspace files** (`agents mcp sync` and `mcp.workspaces`: `.mcp.json`, `.codex/config.toml`, `.pi/mcp.json`, `.omp/mcp.json`, `opencode.json`, `.agents/mcp_config.json`) usually get committed, so they never hold an expanded value. A `${VAR}` stays a reference where the harness expands it itself (Claude Code, Copilot CLI, VS Code in `.mcp.json` and oh-my-pi in `.omp/mcp.json`; opencode as `{env:VAR}`); for Codex, pi and Antigravity, which do not expand references in a project file, the server is skipped with a warning. A workspace with `expand_env = true` is the opt-in exception (see [MCP](#mcp)).
 - OAuth client secrets have no config key: they live only in the harness's own keyring.
 
 Which keys each harness writes, and which it has no setting for, is in the [feature matrix](features.md); `agents check` reports a key set in the config that a selected harness ignores.
@@ -72,7 +72,7 @@ Which keys each harness writes, and which it has no setting for, is in the [feat
 | `execution_mode` | `ask`, `auto` or `full` | How freely agents act. `ask`: asks before edits and commands. `auto`: proceeds, and the harness's own safety layer still asks where it decides to. `full`: never asks |
 | `sandbox_mode` | `off`, `workspace` or `read-only` | Sandbox for agent commands: none, writes confined to the workspace, or no writes |
 | `allow_non_workspace_access` | bool | Allow access outside the workspace (Antigravity, opencode) |
-| `subagent_depth` | int | Maximum subagent nesting (opencode) |
+| `subagent_depth` | int | Maximum subagent nesting (opencode, oh-my-pi) |
 | `allow_subagent_invocations` | bool | Allow agents to invoke subagents |
 | `ask_timeout` | string | How long to wait for an answer (Claude `askUserQuestionTimeout`) |
 
@@ -114,7 +114,7 @@ Tier (`models.tiers.<name>`), all keys optional:
 
 | Key | Type | Meaning |
 |---|---|---|
-| `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `antigravity` | string | Native model id for that harness (opencode uses `provider/id`). A harness with no id keeps its plugin or session default |
+| `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `omp`, `antigravity` | string | Native model id for that harness (opencode and oh-my-pi use `provider/id`, with optional `:effort` on oh-my-pi). A harness with no id keeps its plugin or session default |
 | `effort` | string | Reasoning effort for every harness |
 | `efforts.<harness>` | string | Effort for one harness; overrides `effort`. Keys must be harness names |
 
@@ -130,7 +130,7 @@ Catalog (`models.catalog`), used by `agents models` and `agents doctor`:
 
 ### Model tiers
 
-A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
+A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
 
 ## `[context]`, `[ui]`, `[notifications]`, `[voice]`
 
@@ -242,6 +242,7 @@ One table per harness. `instructions` (array of layer names) exists on all; `set
 | `harness.copilot`, `harness.vscode` | none besides `settings` and `instructions` |
 | `harness.codex` | `model`, `model_reasoning_effort`, `approval_policy`, `sandbox_mode` |
 | `harness.pi` | `default_provider`, `default_model`, `default_thinking_level`, `packages` (extra pi packages) |
+| `harness.omp` | `default_model`, `default_thinking_level`, `extensions` (extra oh-my-pi extensions, merged as a union) |
 | `harness.antigravity` | `agent_mode`, `tool_permission`, `enable_terminal_sandbox`, `allow_non_workspace_access`, `allow` |
 
 ## `[os.<goos>]` and `[profiles.<name>]`

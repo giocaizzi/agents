@@ -61,11 +61,11 @@ func renderWorkspaces(_ *config.Config, b *builder, selected []config.Harness) e
 
 // workspaceRef is how harness h reads an environment variable in a project
 // file, as a format for the variable name; false when it reads none.
-// Claude Code and Copilot expand ${VAR} in .mcp.json (VS Code reads the same
-// file); opencode spells it {env:VAR}.
+// Claude Code, Copilot and omp expand ${VAR} in .mcp.json / .omp/mcp.json (VS
+// Code reads .mcp.json); opencode spells it {env:VAR}.
 func workspaceRef(h string) (string, bool) {
 	switch h {
-	case string(config.Claude), string(config.Copilot), string(config.VSCode):
+	case string(config.Claude), string(config.Copilot), string(config.VSCode), string(config.OMP):
 		return "${%s}", true
 	case string(config.OpenCode):
 		return "{env:%s}", true

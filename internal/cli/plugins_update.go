@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -17,9 +18,10 @@ import (
 )
 
 const (
-	subPlugin   = "plugin"
-	verbUpdate  = "update"
-	verbInstall = "install"
+	subPlugin      = "plugin"
+	subMarketplace = "marketplace"
+	verbUpdate     = "update"
+	verbInstall    = "install"
 )
 
 // cmdStep is one command to run.
@@ -64,6 +66,7 @@ var harnessBinaries = map[string]string{ //nolint:gochecknoglobals // immutable 
 	harnessClaude:      harnessClaude,
 	harnessCodex:       harnessCodex,
 	harnessCopilot:     harnessCopilot,
+	harnessOMP:         harnessOMP,
 	harnessOpencode:    harnessOpencode,
 	harnessPi:          harnessPi,
 }
@@ -128,7 +131,7 @@ func harnessSteps(mgr pluginmgmt.Manager, harness, bin string, changes []pluginC
 	switch harness {
 	case harnessClaude, harnessCopilot:
 		steps := make([]cmdStep, 0, 1+len(changes))
-		steps = append(steps, cmdStep{bin, []string{subPlugin, "marketplace", verbUpdate, ns}})
+		steps = append(steps, cmdStep{bin, []string{subPlugin, subMarketplace, verbUpdate, ns}})
 		for _, c := range changes {
 			verb := verbUpdate
 			if c.from == "" {
@@ -138,9 +141,9 @@ func harnessSteps(mgr pluginmgmt.Manager, harness, bin string, changes []pluginC
 		}
 		return steps, ""
 	case harnessCodex:
-		steps := []cmdStep{{bin, []string{subPlugin, "marketplace", "upgrade", ns}}}
+		steps := []cmdStep{{bin, []string{subPlugin, subMarketplace, "upgrade", ns}}}
 		for _, c := range changes {
-			steps = append(steps, cmdStep{bin, []string{subPlugin, "add", c.plugin + "@" + ns}})
+			steps = append(steps, cmdStep{bin, []string{subPlugin, commandAdd, c.plugin + "@" + ns}})
 		}
 		return append(steps, installer...), ""
 	case harnessAntigravity:
@@ -156,6 +159,8 @@ func harnessSteps(mgr pluginmgmt.Manager, harness, bin string, changes []pluginC
 			return nil, "no plugin directory in the checkout"
 		}
 		return steps, ""
+	case harnessOMP:
+		return ompSteps(mgr, bin, ns, changes)
 	case harnessOpencode:
 		if len(installer) == 0 {
 			return nil, "no installer in the checkout"
@@ -164,6 +169,53 @@ func harnessSteps(mgr pluginmgmt.Manager, harness, bin string, changes []pluginC
 	default: // harnessPi
 		return piSteps(mgr)
 	}
+}
+
+// ompSteps registers or refreshes the marketplace and installs or upgrades each
+// behind plugin through the omp CLI.
+func ompSteps(mgr pluginmgmt.Manager, bin, ns string, changes []pluginChange) ([]cmdStep, string) {
+	steps := make([]cmdStep, 0, 1+len(changes))
+	if ompHasMarketplace(mgr.HomeDir, ns) {
+		steps = append(steps, cmdStep{bin, []string{subPlugin, subMarketplace, verbUpdate, ns}})
+	} else {
+		if mgr.HarnessDir == "" {
+			return nil, "no checkout"
+		}
+		steps = append(steps, cmdStep{bin, []string{subPlugin, subMarketplace, commandAdd, mgr.HarnessDir}})
+	}
+	for _, c := range changes {
+		verb := "upgrade"
+		if c.from == "" {
+			verb = verbInstall
+		}
+		steps = append(steps, cmdStep{bin, []string{subPlugin, verb, c.plugin + "@" + ns}})
+	}
+	return steps, ""
+}
+
+// ompHasMarketplace reports whether ns is already listed in ~/.omp/marketplaces.json.
+func ompHasMarketplace(homeDir, ns string) bool {
+	if homeDir == "" {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Clean(filepath.Join(homeDir, ".omp", "marketplaces.json")))
+	if err != nil {
+		return false
+	}
+	var reg struct {
+		Marketplaces []struct {
+			Name string `json:"name"`
+		} `json:"marketplaces"`
+	}
+	if err := json.Unmarshal(data, &reg); err != nil {
+		return false
+	}
+	for _, m := range reg.Marketplaces {
+		if m.Name == ns {
+			return true
+		}
+	}
+	return false
 }
 
 // piSteps has no command: pi loads the registry checkout as a package, which

@@ -357,6 +357,62 @@ func TestCopilotVersion_VSCodeFallback(t *testing.T) {
 	}
 }
 
+func TestOMPVersionAndPrune(t *testing.T) {
+	t.Parallel()
+	tmpHome := t.TempDir()
+	tmpHarness := t.TempDir()
+	ns := "test-ns"
+	for _, plugin := range []string{"dev-tools", "guard"} {
+		if err := os.MkdirAll(filepath.Join(tmpHarness, "plugins", plugin), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// dev-tools via installed_plugins.json
+	ompPlugins := filepath.Join(tmpHome, ".omp", "plugins")
+	if err := os.MkdirAll(ompPlugins, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	installedJSON := `{"version":2,"plugins":{"dev-tools@test-ns":[{"installPath":"/tmp/dt","version":"2.1.0","scope":"user","enabled":true}]}}`
+	if err := os.WriteFile(filepath.Join(ompPlugins, "installed_plugins.json"), []byte(installedJSON), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	// guard via cache dir fallback, with two versions to verify prune
+	cacheBase := filepath.Join(ompPlugins, "cache", "plugins")
+	for _, ver := range []string{"1.0.0", "1.2.0"} {
+		if err := os.MkdirAll(filepath.Join(cacheBase, ns+"___guard___"+ver), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	mgr := pluginmgmt.Manager{
+		HarnessDir: tmpHarness,
+		HomeDir:    tmpHome,
+		Namespace:  ns,
+		Plugins: map[string][]string{
+			"dev-tools": {"omp"},
+			"guard":     {"omp"},
+		},
+	}
+	list := mgr.ListPlugins(t.Context())
+	got := map[string]string{}
+	for _, p := range list {
+		got[p.Name] = p.Installed["omp"]
+	}
+	if got["dev-tools"] != "2.1.0" {
+		t.Errorf("omp dev-tools = %q, want 2.1.0", got["dev-tools"])
+	}
+	if got["guard"] != "1.2.0" {
+		t.Errorf("omp guard = %q, want 1.2.0", got["guard"])
+	}
+	cands, err := mgr.FindPruneCandidates()
+	if err != nil {
+		t.Fatalf("FindPruneCandidates: %v", err)
+	}
+	if len(cands) != 1 || cands[0].Harness != "omp" || cands[0].Plugin != "guard" || cands[0].Version != "1.0.0" {
+		t.Errorf("prune candidates = %+v, want omp guard 1.0.0", cands)
+	}
+}
+
 func hermeticGit(t *testing.T) {
 	t.Helper()
 	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)

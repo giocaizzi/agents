@@ -17,12 +17,13 @@ const (
 	Codex       Harness = "codex"
 	OpenCode    Harness = "opencode"
 	Pi          Harness = "pi"
+	OMP         Harness = "omp"
 	Antigravity Harness = "antigravity"
 )
 
 // All returns every harness in canonical order.
 func All() []Harness {
-	return []Harness{Claude, Copilot, VSCode, Codex, OpenCode, Pi, Antigravity}
+	return []Harness{Claude, Copilot, VSCode, Codex, OpenCode, Pi, OMP, Antigravity}
 }
 
 // Valid reports whether h is a supported harness.
@@ -158,6 +159,7 @@ type Tier struct {
 	Codex       string            `json:"codex,omitempty"       jsonschema:"description=Codex model id"                                  toml:"codex,omitempty"`
 	OpenCode    string            `json:"opencode,omitempty"    jsonschema:"description=opencode model id (provider/id)"                 toml:"opencode,omitempty"`
 	Pi          string            `json:"pi,omitempty"          jsonschema:"description=pi model id"                                     toml:"pi,omitempty"`
+	OMP         string            `json:"omp,omitempty"         jsonschema:"description=omp model id (provider/id)"                      toml:"omp,omitempty"`
 	Antigravity string            `json:"antigravity,omitempty" jsonschema:"description=Antigravity model id"                            toml:"antigravity,omitempty"`
 	Effort      string            `json:"effort,omitempty"      jsonschema:"description=Reasoning effort"                                toml:"effort,omitempty"`
 	Efforts     map[string]string `json:"efforts,omitempty"     jsonschema:"description=Reasoning effort per harness (overrides effort)" toml:"efforts,omitempty"`
@@ -167,7 +169,7 @@ type Tier struct {
 func (t Tier) Model(h Harness) string {
 	return map[Harness]string{
 		Claude: t.Claude, Copilot: t.Copilot, VSCode: t.VSCode, Codex: t.Codex,
-		OpenCode: t.OpenCode, Pi: t.Pi, Antigravity: t.Antigravity,
+		OpenCode: t.OpenCode, Pi: t.Pi, OMP: t.OMP, Antigravity: t.Antigravity,
 	}[h]
 }
 
@@ -327,6 +329,7 @@ type HarnessTable struct {
 	Codex       CodexSettings       `json:"codex,omitzero"       jsonschema:"description=Codex settings"       toml:"codex,omitzero"`
 	OpenCode    OpenCodeSettings    `json:"opencode,omitzero"    jsonschema:"description=opencode settings"    toml:"opencode,omitzero"`
 	Pi          PiSettings          `json:"pi,omitzero"          jsonschema:"description=pi settings"          toml:"pi,omitzero"`
+	OMP         OMPSettings         `json:"omp,omitzero"         jsonschema:"description=omp settings"         toml:"omp,omitzero"`
 	Antigravity AntigravitySettings `json:"antigravity,omitzero" jsonschema:"description=Antigravity settings" toml:"antigravity,omitzero"`
 }
 
@@ -339,6 +342,7 @@ func (t HarnessTable) InstructionLists() map[Harness][]string {
 		Codex:       t.Codex.Instructions,
 		OpenCode:    t.OpenCode.Instructions,
 		Pi:          t.Pi.Instructions,
+		OMP:         t.OMP.Instructions,
 		Antigravity: t.Antigravity.Instructions,
 	}
 }
@@ -388,6 +392,15 @@ type PiSettings struct {
 	DefaultModel         string         `json:"default_model,omitempty"          jsonschema:"description=Default model"                                           toml:"default_model,omitempty"`
 	DefaultThinkingLevel string         `json:"default_thinking_level,omitempty" jsonschema:"description=Default thinking level"                                  toml:"default_thinking_level,omitempty"`
 	Packages             []string       `json:"packages,omitempty"               jsonschema:"description=pi packages to install"                                  toml:"packages,omitempty"`
+	Settings             map[string]any `json:"settings,omitempty"               jsonschema:"description=Native settings merged as is (any key)"                  toml:"settings,omitempty"`
+	Instructions         []string       `json:"instructions,omitempty"           jsonschema:"description=Instruction layers composed for this harness (in order)" toml:"instructions,omitempty"`
+}
+
+// OMPSettings are the omp (oh-my-pi) settings.
+type OMPSettings struct {
+	DefaultModel         string         `json:"default_model,omitempty"          jsonschema:"description=Default model selector (provider/id)"                    toml:"default_model,omitempty"`
+	DefaultThinkingLevel string         `json:"default_thinking_level,omitempty" jsonschema:"description=Default thinking level"                                  toml:"default_thinking_level,omitempty"`
+	Extensions           []string       `json:"extensions,omitempty"             jsonschema:"description=omp extension packages or directories"                   toml:"extensions,omitempty"`
 	Settings             map[string]any `json:"settings,omitempty"               jsonschema:"description=Native settings merged as is (any key)"                  toml:"settings,omitempty"`
 	Instructions         []string       `json:"instructions,omitempty"           jsonschema:"description=Instruction layers composed for this harness (in order)" toml:"instructions,omitempty"`
 }

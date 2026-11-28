@@ -485,3 +485,66 @@ func TestBetterModelPayingAccount(t *testing.T) {
 		t.Errorf("want no suggestion, got %v", texts(got))
 	}
 }
+
+func TestBetterModelSkipsIgnored(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name   string
+		ignore []string
+	}{
+		{"canonical id", []string{"anthropic/claude-haiku-5"}},
+		{"bare id", []string{"claude-haiku-5"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := fixtureCatalog()
+			c.Ignore = tt.ignore
+			got := only(Check(Input{
+				Catalog: c, Harnesses: claude, Snapshots: []usage.Snapshot{snap("anthropic", flatPlan, claude)},
+				HaveUsage: true, Now: now, Settings: []Setting{scoutHaiku45},
+			}), KindBetterModel)
+			if len(got) != 0 {
+				t.Errorf("ignored candidate suggested: %v", texts(got))
+			}
+		})
+	}
+}
+
+func TestBetterModelPayingAccountBilling(t *testing.T) {
+	t.Parallel()
+	// opencode has a metered anthropic key (current model) and a flat google
+	// plan (candidate). The suggestion is paid by the flat google plan.
+	c := fixtureCatalog()
+	delete(c.Models, "anthropic/claude-haiku-5")
+	c.Tiers = catalog.ComputeTiers(c.Models, nil)
+	hs := []string{"opencode"}
+	snaps := []usage.Snapshot{snap("anthropic", meteredPlan, hs), snap("google", flatPlan, hs)}
+	got := only(Check(Input{
+		Catalog: c, Harnesses: hs, Snapshots: snaps, HaveUsage: true, Now: now,
+		Settings: []Setting{settingFor("opencode", "scout", "anthropic/claude-haiku-4-5")},
+	}), KindBetterModel)
+	if len(got) != 1 || got[0].Suggested.ID != "google/gemini-flash" || got[0].Billing != "within your flat plan" {
+		t.Errorf("want flat billing from paying google account, got %+v", got)
+	}
+}
+
+func TestBetterModelFlatPlanLowHeadroomOmitsWithinFlatPlan(t *testing.T) {
+	t.Parallel()
+	// Current anthropic flat account has plenty of headroom, but candidate
+	// google flat account is at 95% used (< LowHeadroom): omit "within your flat plan".
+	c := fixtureCatalog()
+	delete(c.Models, "anthropic/claude-haiku-5")
+	c.Tiers = catalog.ComputeTiers(c.Models, nil)
+	hs := []string{"opencode"}
+	snaps := []usage.Snapshot{
+		snap("anthropic", flatPlan, hs, window(10)),
+		snap("google", flatPlan, hs, window(95)),
+	}
+	got := only(Check(Input{
+		Catalog: c, Harnesses: hs, Snapshots: snaps, HaveUsage: true, Now: now,
+		Settings: []Setting{settingFor("opencode", "scout", "anthropic/claude-haiku-4-5")},
+	}), KindBetterModel)
+	if len(got) != 1 || got[0].Suggested.ID != "google/gemini-flash" || got[0].Billing != "" || strings.Contains(got[0].Text, "within your flat plan") {
+		t.Errorf("want no flat-plan claim when paying account has low headroom, got %+v", got)
+	}
+}

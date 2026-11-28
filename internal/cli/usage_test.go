@@ -59,6 +59,10 @@ func (fakeStore) OpencodeCredentials(string) ([]provider.OpencodeRow, error) {
 	return nil, fs.ErrNotExist
 }
 
+func (fakeStore) OmpCredentials(string) ([]provider.OmpRow, error) {
+	return nil, fs.ErrNotExist
+}
+
 func usageDeps(t *testing.T) (Deps, *bytes.Buffer, *bytes.Buffer, string) {
 	t.Helper()
 	cacheHome := t.TempDir()

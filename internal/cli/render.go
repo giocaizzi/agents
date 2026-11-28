@@ -6,13 +6,17 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
+	"go.yaml.in/yaml/v4"
 
 	"github.com/giocaizzi/agents/internal/apply"
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/harness"
+	"github.com/giocaizzi/agents/internal/term"
 )
 
 // renderPlan renders the native files of r on this machine.
@@ -28,6 +32,7 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 	fs := d.newFlags(commandRender)
 	cf := addConfigFlags(fs)
 	only := fs.String("harness", "", "print only the targets of this harness")
+	full := fs.Bool("full", false, "print the managed content of each target, not only its keys")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -52,17 +57,23 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 		if want != "" && t.Owner != want {
 			continue
 		}
+		note := ""
+		if t.CheckOnly {
+			note = ", check only"
+		}
+		st := term.NewStyle(d.Stdout, d.Getenv)
+		fmt.Fprintf(d.Stdout, "%s# %s%s (%s, %s%s)\n", st.B, t.Path, st.O, t.Owner, formatName(t.Format), note)
+		if !*full {
+			fmt.Fprintf(d.Stdout, "  %s%s%s\n", st.D, managedSummary(t), st.O)
+			continue
+		}
 		body, err := managedText(t)
 		if err != nil {
 			fmt.Fprintf(d.Stderr, "%s: %v\n", t.Path, err)
 			return exitFindings
 		}
 		body = apply.Redact(body, t.Sensitive)
-		note := ""
-		if t.CheckOnly {
-			note = ", check only"
-		}
-		fmt.Fprintf(d.Stdout, "# %s (%s, %s%s)\n%s", t.Path, t.Owner, formatName(t.Format), note, body)
+		fmt.Fprint(d.Stdout, body)
 		if !strings.HasSuffix(body, "\n") {
 			fmt.Fprintln(d.Stdout)
 		}
@@ -78,6 +89,8 @@ func formatName(f apply.Format) string {
 		return "jsonc"
 	case apply.TOML:
 		return "toml"
+	case apply.YAML:
+		return "yaml"
 	case apply.Text:
 		return "text"
 	default:
@@ -100,6 +113,17 @@ func managedText(t apply.Target) (string, error) {
 			return "", fmt.Errorf("marshal toml: %w", err)
 		}
 		return string(b), nil
+	case apply.YAML:
+		var buf bytes.Buffer
+		enc := yaml.NewEncoder(&buf)
+		enc.SetIndent(2)
+		if err := enc.Encode(plainValue(t.Managed)); err != nil {
+			return "", fmt.Errorf("encode yaml: %w", err)
+		}
+		if err := enc.Close(); err != nil {
+			return "", fmt.Errorf("encode yaml: %w", err)
+		}
+		return buf.String(), nil
 	case apply.JSON, apply.JSONC:
 		var buf bytes.Buffer
 		enc := json.NewEncoder(&buf)
@@ -131,4 +155,19 @@ func plainValue(v any) any {
 	default:
 		return v
 	}
+}
+
+// managedSummary is a one-line description of what agents manages in t: the
+// top-level keys of a document, or the size of a text file.
+func managedSummary(t apply.Target) string {
+	if t.Format == apply.Text {
+		text, _ := t.Managed.(string)
+		return fmt.Sprintf("text, %d lines", strings.Count(text, "\n")+1)
+	}
+	m, ok := plainValue(t.Managed).(map[string]any)
+	if !ok || len(m) == 0 {
+		return "no managed keys"
+	}
+	keys := slices.Sorted(maps.Keys(m))
+	return fmt.Sprintf("%d keys: %s", len(keys), strings.Join(keys, ", "))
 }

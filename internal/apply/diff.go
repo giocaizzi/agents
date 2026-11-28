@@ -52,7 +52,7 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 	return unifiedDiff(t.Path, a, b, func(kind byte, line string) string {
 		line = redactWith(line, secrets, redactedMark)
 		if kind == '-' {
-			line = maskRetired(line, retired)
+			line = maskRetired(t.Format, line, retired)
 		}
 		return line
 	})
@@ -109,15 +109,20 @@ func collectRotated(m, l any, hasSecret func(string) bool, out *[]string) {
 }
 
 // maskRetired replaces, on a removed line, each retired value written as a
-// whole JSON or TOML string (quoted, raw or escaped) with «removed». Matching
-// the quoted string keeps a short value from altering other text on the line.
-func maskRetired(line string, retired []string) string {
+// whole JSON, TOML or YAML string with «removed». Matching the quoted or
+// YAML-value form keeps a short value from altering other text on the line.
+func maskRetired(f Format, line string, retired []string) string {
 	var args []string
 	for _, v := range retired {
 		toml := tomlString(v)
 		forms := []string{`"` + jsonInner(v, false) + `"`, `"` + jsonInner(v, true) + `"`, toml}
-		for _, f := range forms {
-			args = append(args, f, `"`+removedMark+`"`)
+		for _, form := range forms {
+			args = append(args, form, `"`+removedMark+`"`)
+		}
+		if f == YAML {
+			args = append(args, "'"+strings.ReplaceAll(v, "'", "''")+"'", `"`+removedMark+`"`)
+			args = append(args, ": "+v+"\n", `: "`+removedMark+"\"\n")
+			args = append(args, "- "+v+"\n", `- "`+removedMark+"\"\n")
 		}
 	}
 	if len(args) == 0 {
@@ -182,8 +187,12 @@ func maskText(f Format, text string, managed func([]string) bool) (string, error
 	if strings.TrimSpace(text) == "" {
 		return text, nil
 	}
-	if f == TOML {
+	switch f {
+	case TOML:
 		return maskTOML(text, managed)
+	case YAML:
+		return maskYAML(text, managed)
+	case JSON, JSONC, Text:
 	}
 	return maskJSON(text, managed)
 }

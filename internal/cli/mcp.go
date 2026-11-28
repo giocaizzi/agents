@@ -43,7 +43,7 @@ func (d Deps) runMCP(ctx context.Context, args []string) int {
 	switch sub {
 	case "sync":
 		return d.runMCPSync(ctx, rest)
-	case "add":
+	case commandAdd:
 		return d.runMCPAdd(ctx, rest)
 	case "help", "--help", "-h":
 		return d.explicitHelp(ctx, append([]string{"mcp"}, rest...))

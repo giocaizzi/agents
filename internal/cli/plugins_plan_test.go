@@ -60,7 +60,13 @@ func TestPlanUpdates(t *testing.T) {
 	touch(t, filepath.Join(dir, "scripts", "install.mjs"))
 	touch(t, filepath.Join(dir, "plugins", "dev-tools", "plugin.json"))
 	bare := t.TempDir() // checkout without installer or plugin dirs
+	ompHome := t.TempDir()
+	touch(t, filepath.Join(ompHome, ".omp", "marketplaces.json"))
+	if err := os.WriteFile(filepath.Join(ompHome, ".omp", "marketplaces.json"), []byte(`{"version":1,"marketplaces":[{"name":"ns"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	mgr := pluginmgmt.Manager{HarnessDir: dir, Namespace: "ns"}
+	ompMgr := pluginmgmt.Manager{HarnessDir: dir, HomeDir: ompHome, Namespace: "ns"}
 	bareMgr := pluginmgmt.Manager{HarnessDir: bare, Namespace: "ns"}
 	install := filepath.Join(dir, "scripts", "install.mjs")
 
@@ -118,6 +124,34 @@ func TestPlanUpdates(t *testing.T) {
 			name: "antigravity with nothing to install", mgr: bareMgr, list: behind, harness: "antigravity", lookPath: fakeLookPath(),
 			wantChg:  []string{"dev-tools 1.0.0 → 1.56.0"},
 			wantSkip: "no plugin directory in the checkout",
+		},
+		{
+			name: "omp adds marketplace when absent then installs", mgr: mgr,
+			list:    []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"omp": ""})},
+			harness: "omp", lookPath: fakeLookPath(),
+			wantChg:   []string{"dev-tools missing → 1.56.0"},
+			wantSteps: []string{"omp plugin marketplace add " + dir, "omp plugin install dev-tools@ns"},
+		},
+		{
+			name: "omp updates marketplace when registered and upgrades stale", mgr: ompMgr,
+			list: []pluginmgmt.PluginInfo{
+				planInfo("dev-tools", "1.56.0", map[string]string{"omp": "1.55.0"}),
+				planInfo("guard", "1.4.0", map[string]string{"omp": ""}),
+			},
+			harness: "omp", lookPath: fakeLookPath(),
+			wantChg: []string{"dev-tools 1.55.0 → 1.56.0", "guard missing → 1.4.0"},
+			wantSteps: []string{
+				"omp plugin marketplace update ns",
+				"omp plugin upgrade dev-tools@ns",
+				"omp plugin install guard@ns",
+			},
+		},
+		{
+			name: "omp without checkout skips when marketplace missing", mgr: pluginmgmt.Manager{Namespace: "ns"},
+			list:    []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"omp": ""})},
+			harness: "omp", lookPath: fakeLookPath(),
+			wantChg:  []string{"dev-tools missing → 1.56.0"},
+			wantSkip: "no checkout",
 		},
 		{
 			name: "opencode runs installer", mgr: mgr, list: []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"opencode": ""})},

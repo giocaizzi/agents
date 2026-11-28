@@ -18,6 +18,7 @@ const (
 	harnessClaude      = "claude"
 	harnessCodex       = "codex"
 	harnessCopilot     = "copilot"
+	harnessOMP         = "omp"
 	harnessOpencode    = "opencode"
 	harnessPi          = "pi"
 	helpFlag           = "--help"

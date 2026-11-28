@@ -415,8 +415,8 @@ func TestLoadDetectsHarnesses(t *testing.T) {
 		{"none", "linux", nil, nil, nil},
 		{"homes", "linux", nil, []string{
 			filepath.Join(home, ".claude"), filepath.Join(home, ".copilot"), filepath.Join(home, ".codex"),
-			filepath.Join(home, ".config", "opencode"), filepath.Join(home, ".pi"), filepath.Join(home, ".gemini", "antigravity-cli"),
-		}, []config.Harness{config.Claude, config.Copilot, config.Codex, config.OpenCode, config.Pi, config.Antigravity}},
+			filepath.Join(home, ".config", "opencode"), filepath.Join(home, ".pi"), filepath.Join(home, ".omp"), filepath.Join(home, ".gemini", "antigravity-cli"),
+		}, []config.Harness{config.Claude, config.Copilot, config.Codex, config.OpenCode, config.Pi, config.OMP, config.Antigravity}},
 		{"vscode linux", "linux", nil, []string{filepath.Join(home, ".config", "Code", "User")}, []config.Harness{config.VSCode}},
 		{"vscode darwin", "darwin", nil, []string{filepath.Join(home, "Library", "Application Support", "Code", "User")}, []config.Harness{config.VSCode}},
 		{"vscode windows", "windows", map[string]string{"APPDATA": p("appdata")}, []string{filepath.Join(p("appdata"), "Code", "User")}, []config.Harness{config.VSCode}},
@@ -704,7 +704,7 @@ func TestValidate(t *testing.T) {
 
 func TestHarness(t *testing.T) {
 	t.Parallel()
-	want := []config.Harness{"claude", "copilot", "vscode", "codex", "opencode", "pi", "antigravity"}
+	want := []config.Harness{"claude", "copilot", "vscode", "codex", "opencode", "pi", "omp", "antigravity"}
 	if diff := cmp.Diff(want, config.All()); diff != "" {
 		t.Errorf("All (-want +got):\n%s", diff)
 	}

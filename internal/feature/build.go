@@ -24,6 +24,10 @@ const (
 	piSettings = "~/.pi/agent/settings.json"
 	piMCP      = "~/.pi/agent/mcp.json"
 
+	ompConfig = "~/.omp/agent/config.yml"
+	ompLSP    = "~/.omp/agent/lsp.json"
+	ompMCP    = "~/.omp/agent/mcp.json"
+
 	antigravitySettings = "~/.gemini/antigravity-cli/settings.json"
 	antigravityMCP      = "~/.gemini/config/mcp_config.json"
 
@@ -40,6 +44,7 @@ var instructionFile = map[string]string{ //nolint:gochecknoglobals // constant l
 	codex:       "~/.codex/AGENTS.md",
 	opencode:    "~/.config/opencode/AGENTS.md",
 	pi:          "~/.pi/agent/AGENTS.md",
+	omp:         "~/.omp/agent/AGENTS.md",
 	antigravity: "~/.gemini/config/AGENTS.md",
 }
 
@@ -51,6 +56,7 @@ var settingsFile = map[string]string{ //nolint:gochecknoglobals // constant look
 	codex:       codexConfig,
 	opencode:    opencodeConfig,
 	pi:          piSettings,
+	omp:         ompConfig,
 	antigravity: antigravitySettings,
 }
 

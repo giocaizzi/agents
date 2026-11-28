@@ -81,13 +81,18 @@ func (k contest) steps() []step {
 	}
 }
 
+// isIgnored reports whether a catalog model is on the catalog's ignore list.
+func isIgnored(ignore []string, id string, m catalog.Model) bool {
+	return slices.Contains(ignore, id) || slices.Contains(ignore, m.ID)
+}
+
 // candidates are the tier's models the harness can use in place of the
 // current one.
 func candidates(c catalog.Catalog, tier, curID string, cur catalog.Model, avail []string) []candidate {
 	var out []candidate
 	for _, id := range c.Tiers[tier] {
 		m, ok := c.Models[id]
-		if !ok || id == curID || !slices.Contains(avail, m.Provider) || m.API == nil {
+		if !ok || id == curID || isIgnored(c.Ignore, id, m) || !slices.Contains(avail, m.Provider) || m.API == nil {
 			continue
 		}
 		cd := candidate{id: id, m: m, rank: math.MaxInt, blended: catalog.BlendedPrice(*m.API)}

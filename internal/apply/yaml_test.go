@@ -1,0 +1,105 @@
+package apply
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func TestYAMLCreateUpdateRetireAndDiff(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yml")
+	state := filepath.Join(dir, "state.json")
+
+	// Seed an existing YAML file with user comments and unmanaged keys.
+	seed := `# user comment
+modelRoles:
+  speech: local/phonon-31m
+symbolPreset: nerd
+setupVersion: 3
+`
+	if err := os.WriteFile(path, []byte(seed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// Apply managed keys: should merge into modelRoles, keep speech, comments,
+	// symbolPreset and setupVersion, and mask unmanaged values in the diff.
+	eng := Engine{StatePath: state, Diff: true}
+	res, err := eng.Run([]Target{{
+		Owner:  "omp",
+		Path:   path,
+		Format: YAML,
+		Managed: map[string]any{
+			"modelRoles":           map[string]any{"default": "openai-codex/gpt-5.4"},
+			"defaultThinkingLevel": "high",
+			"extensions":           []any{"npm:ext-a"},
+		},
+		Union: [][]string{{"extensions"}},
+		Mode:  0o600,
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 1 || res[0].Err != nil || res[0].Status != StatusUpdate {
+		t.Fatalf("res = %+v", res)
+	}
+	if strings.Contains(res[0].Diff, "nerd") || strings.Contains(res[0].Diff, "phonon-31m") {
+		t.Errorf("diff leaked unmanaged values:\n%s", res[0].Diff)
+	}
+	if !strings.Contains(res[0].Diff, "openai-codex/gpt-5.4") {
+		t.Errorf("diff missing managed key:\n%s", res[0].Diff)
+	}
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := string(raw)
+	for _, want := range []string{"# user comment", "speech: local/phonon-31m", "symbolPreset: nerd", "setupVersion: 3", "default: openai-codex/gpt-5.4", "defaultThinkingLevel: high"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("config.yml missing %q:\n%s", want, got)
+		}
+	}
+
+	// Second run is unchanged.
+	res, err = eng.Run([]Target{{
+		Owner:  "omp",
+		Path:   path,
+		Format: YAML,
+		Managed: map[string]any{
+			"modelRoles":           map[string]any{"default": "openai-codex/gpt-5.4"},
+			"defaultThinkingLevel": "high",
+			"extensions":           []any{"npm:ext-a"},
+		},
+		Union: [][]string{{"extensions"}},
+		Mode:  0o600,
+	}})
+	if err != nil || len(res) != 1 || res[0].Status != StatusUnchanged {
+		t.Fatalf("second run = %+v, err = %v", res, err)
+	}
+
+	// Retiring a managed key removes only that key and keeps unmanaged siblings.
+	res, err = eng.Run([]Target{{
+		Owner:   "omp",
+		Path:    path,
+		Format:  YAML,
+		Managed: map[string]any{"defaultThinkingLevel": "medium"},
+		Mode:    0o600,
+	}})
+	if err != nil || len(res) != 1 || res[0].Err != nil || res[0].Status != StatusUpdate {
+		t.Fatalf("retire run = %+v, err = %v", res, err)
+	}
+	raw, err = os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got = string(raw)
+	if strings.Contains(got, "openai-codex/gpt-5.4") || strings.Contains(got, "npm:ext-a") {
+		t.Errorf("retired keys still present:\n%s", got)
+	}
+	if !strings.Contains(got, "speech: local/phonon-31m") || !strings.Contains(got, "defaultThinkingLevel: medium") {
+		t.Errorf("unmanaged or updated keys missing:\n%s", got)
+	}
+}

@@ -42,6 +42,7 @@ const (
 	harnessClaude      = "claude"
 	harnessCodex       = "codex"
 	harnessCopilot     = "copilot"
+	harnessOMP         = "omp"
 	harnessOpencode    = "opencode"
 	harnessPi          = "pi"
 )
@@ -286,6 +287,7 @@ func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
 		info.Installed[harnessClaude] = m.claudeVersion(name)
 		info.Installed[harnessCodex] = m.codexVersion(name)
 		info.Installed[harnessCopilot] = m.copilotVersion(name)
+		info.Installed[harnessOMP] = m.ompVersion(name)
 		info.Installed[harnessOpencode] = m.opencodeVersion(name)
 		info.Installed[harnessPi] = m.piVersion(name)
 
@@ -313,6 +315,7 @@ func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
 		info.Installed[harnessClaude] = m.claudeVersion(name)
 		info.Installed[harnessCodex] = m.codexVersion(name)
 		info.Installed[harnessCopilot] = m.copilotVersion(name)
+		info.Installed[harnessOMP] = m.ompVersion(name)
 		info.Installed[harnessOpencode] = m.opencodeVersion(name)
 		info.Installed[harnessPi] = m.piVersion(name)
 		out = append(out, info)
@@ -346,6 +349,124 @@ func (m Manager) claudeVersion(plugin string) string {
 func (m Manager) codexVersion(plugin string) string {
 	cacheDir := filepath.Join(m.HomeDir, ".codex", "plugins", "cache", m.namespace(), plugin)
 	return newestDirVersion(cacheDir)
+}
+
+func (m Manager) ompVersion(plugin string) string {
+	ns := m.namespace()
+	if v := m.ompInstalledPluginsVersion(ns, plugin); v != "" {
+		return v
+	}
+	return m.ompCacheVersion(ns, plugin)
+}
+
+func (m Manager) ompInstalledPluginsVersion(ns, plugin string) string {
+	file := filepath.Join(m.HomeDir, ".omp", "plugins", "installed_plugins.json")
+	data, err := os.ReadFile(filepath.Clean(file))
+	if err != nil {
+		return ""
+	}
+	var reg struct {
+		Plugins map[string][]struct {
+			InstallPath string `json:"installPath"`
+			Version     string `json:"version"`
+			Enabled     *bool  `json:"enabled"`
+		} `json:"plugins"`
+	}
+	if err := json.Unmarshal(data, &reg); err != nil {
+		return ""
+	}
+	entries := reg.Plugins[plugin+"@"+ns]
+	for _, e := range entries {
+		if e.Enabled != nil && !*e.Enabled {
+			continue
+		}
+		if e.Version != "" {
+			return e.Version
+		}
+		if e.InstallPath != "" {
+			if v := ReadPluginVersion(e.InstallPath); v != "" {
+				return v
+			}
+			if _, err := os.Stat(e.InstallPath); err == nil {
+				return statusInstalled
+			}
+		}
+	}
+	return ""
+}
+
+func (m Manager) ompCacheVersion(ns, plugin string) string {
+	cacheDir := filepath.Join(m.HomeDir, ".omp", "plugins", "cache", "plugins")
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return ""
+	}
+	prefix := ns + "___" + plugin + "___"
+	var versions []string
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if ver, ok := strings.CutPrefix(e.Name(), prefix); ok && ver != "" {
+			versions = append(versions, ver)
+		}
+	}
+	if len(versions) == 0 {
+		return ""
+	}
+	sort.Slice(versions, func(i, j int) bool {
+		return CompareVersions(versions[i], versions[j]) > 0
+	})
+	return versions[0]
+}
+
+func findOMPCachePruneCandidates(homeDir, ns string) []PruneCandidate {
+	cacheDir := filepath.Join(homeDir, ".omp", "plugins", "cache", "plugins")
+	entries, err := os.ReadDir(cacheDir)
+	if err != nil {
+		return nil
+	}
+	prefix := ns + "___"
+	byPlugin := map[string][]string{}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		rest, ok := strings.CutPrefix(e.Name(), prefix)
+		if !ok {
+			continue
+		}
+		plugin, ver, ok := strings.Cut(rest, "___")
+		if !ok || plugin == "" || ver == "" {
+			continue
+		}
+		byPlugin[plugin] = append(byPlugin[plugin], ver)
+	}
+	pluginNames := make([]string, 0, len(byPlugin))
+	for name := range byPlugin {
+		pluginNames = append(pluginNames, name)
+	}
+	sort.Strings(pluginNames)
+	var candidates []PruneCandidate
+	for _, plugin := range pluginNames {
+		vers := byPlugin[plugin]
+		if len(vers) <= 1 {
+			continue
+		}
+		sort.Slice(vers, func(i, j int) bool {
+			return CompareVersions(vers[i], vers[j]) > 0
+		})
+		for _, oldVer := range vers[1:] {
+			candidates = append(candidates, PruneCandidate{
+				Harness: harnessOMP,
+				Plugin:  plugin,
+				Version: oldVer,
+				Path:    filepath.Join(cacheDir, prefix+plugin+"___"+oldVer),
+				Reason:  "superseded by " + vers[0],
+			})
+		}
+	}
+	return candidates
 }
 
 func newestDirVersion(dir string) string {
@@ -515,7 +636,10 @@ func (m Manager) FindPruneCandidates() ([]PruneCandidate, error) {
 	codexBase := filepath.Join(m.HomeDir, ".codex", "plugins", "cache", m.namespace())
 	candidates = append(candidates, findCachePruneCandidates(codexBase, harnessCodex)...)
 
-	// 3. Antigravity orphaned plugins
+	// 3. oh-my-pi cache
+	candidates = append(candidates, findOMPCachePruneCandidates(m.HomeDir, m.namespace())...)
+
+	// 4. Antigravity orphaned plugins
 	agyDir := filepath.Join(m.HomeDir, ".gemini", "config", "plugins")
 	if plugins, err := os.ReadDir(agyDir); err == nil {
 		for _, p := range plugins {
@@ -551,7 +675,7 @@ func (m Manager) Prune(candidates []PruneCandidate) ([]string, error) {
 
 // DefaultHarnessOrder returns the canonical ordering of harnesses for display.
 func DefaultHarnessOrder() []string {
-	return []string{harnessAntigravity, harnessClaude, harnessCopilot, harnessCodex, harnessOpencode, harnessPi}
+	return []string{harnessAntigravity, harnessClaude, harnessCopilot, harnessCodex, harnessOpencode, harnessPi, harnessOMP}
 }
 
 // SortHarnesses sorts a list of harness names according to the canonical order.

@@ -15,10 +15,10 @@ func tierConfig() config.Config {
 		Default: "main",
 		Tiers: map[string]config.Tier{
 			"main": {
-				Claude: "opus", Copilot: "gpt-big", Codex: "gpt-x", OpenCode: "acme/big", Pi: "pi-big",
+				Claude: "opus", Copilot: "gpt-big", Codex: "gpt-x", OpenCode: "acme/big", Pi: "pi-big", OMP: "acme/omp-big",
 				Effort: "high", Efforts: map[string]string{"codex": "xhigh"},
 			},
-			"cheap": {Claude: "haiku", Copilot: "gpt-mini", OpenCode: "acme/mini", Effort: "low"},
+			"cheap": {Claude: "haiku", Copilot: "gpt-mini", OpenCode: "acme/mini", OMP: "acme/omp-mini", Effort: "low"},
 			"bare":  {Claude: "sonnet"},
 		},
 		Assign: map[string]string{
@@ -130,6 +130,17 @@ func TestTierSessionAndAgents(t *testing.T) {
 				"reviewer": map[string]any{"model": "acme/big"},
 			},
 		},
+		{"omp model", config.OMP, []string{".omp", "agent", "config.yml"}, []string{"modelRoles", "default"}, "acme/omp-big"},
+		{"omp thinking", config.OMP, []string{".omp", "agent", "config.yml"}, []string{"defaultThinkingLevel"}, "high"},
+		{
+			"omp agents", config.OMP,
+			[]string{".omp", "agent", "config.yml"},
+			[]string{"task", "agentModelOverrides"},
+			map[string]any{
+				"scout":    "acme/omp-mini:low",
+				"reviewer": "acme/omp-big:high",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -197,7 +208,7 @@ func TestTierNoWrite(t *testing.T) {
 func TestSupportTable(t *testing.T) {
 	t.Parallel()
 	for _, h := range config.All() {
-		perAgent := h == config.Copilot || h == config.OpenCode
+		perAgent := h == config.Copilot || h == config.OpenCode || h == config.OMP
 		session := h != config.VSCode && h != config.Antigravity
 		if SupportsPerAgent(h) != perAgent || SupportsSession(h) != session {
 			t.Errorf("%s: per-agent %v session %v", h, SupportsPerAgent(h), SupportsSession(h))

@@ -9,7 +9,7 @@ import (
 // Discover returns every account found, merged by (provider, key) with the
 // harnesses that use it, sorted by provider then label then key.
 func Discover(st Store) []Account {
-	readers := []func(Store) []Account{readClaude, readCodex, readCopilot, readAntigravity, readOpencode, readPi}
+	readers := []func(Store) []Account{readClaude, readCodex, readCopilot, readAntigravity, readOpencode, readPi, readOmp}
 	all := make([]Account, 0, len(readers))
 	for _, read := range readers {
 		all = append(all, read(st)...)

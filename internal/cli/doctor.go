@@ -168,7 +168,7 @@ func snapshotHarnesses(snaps []usg.Snapshot) []string {
 
 // doctorHarnesses are the harnesses doctor advises on, in display order.
 func doctorHarnesses() []string {
-	return []string{harnessClaude, harnessCopilot, harnessCodex, harnessAntigravity, harnessOpencode, harnessPi}
+	return []string{harnessClaude, harnessCopilot, harnessCodex, harnessAntigravity, harnessOpencode, harnessPi, harnessOMP}
 }
 
 // orderHarnesses sorts harnesses into display order: the known ones in

@@ -14,21 +14,40 @@ import (
 	"github.com/giocaizzi/agents/internal/config"
 )
 
-// runConfig dispatches the config subcommands.
-func (d Deps) runConfig(_ context.Context, args []string) int {
+// runConfig dispatches the config subcommands. Without a subcommand, it runs
+// show.
+func (d Deps) runConfig(ctx context.Context, args []string) int {
 	if len(args) > 0 && (args[0] == "-h" || args[0] == helpFlag || args[0] == helpCmd) {
-		d.printHelp(d.Stdout, commandConfig, nil)
-		return exitOK
+		return d.explicitHelp(ctx, append([]string{commandConfig}, args[1:]...))
 	}
-	if len(args) == 0 || args[0] != commandShow {
+	subcmd := commandShow
+	rest := args
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		subcmd = args[0]
+		rest = args[1:]
+	}
+	switch subcmd {
+	case commandShow:
+		return d.runConfigShow(rest)
+	case commandInit:
+		return d.runInit(ctx, rest)
+	case commandSchema:
+		return d.runSchema(ctx, rest)
+	case commandFeatures:
+		return d.runFeatures(ctx, rest)
+	default:
+		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, init, schema, features)\n\n", subcmd)
 		d.printHelp(d.Stderr, commandConfig, nil)
 		return exitUsage
 	}
+}
+
+func (d Deps) runConfigShow(args []string) int {
 	fs := d.newFlags(commandConfig + " " + commandShow)
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
 	origin := fs.Bool("origin", false, "name the layer that set each key")
-	if err := fs.Parse(args[1:]); err != nil {
+	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)
@@ -138,17 +157,17 @@ func lookup(m map[string]any, key string) (any, bool) {
 
 // runSchema prints the JSON Schema of the configuration.
 func (d Deps) runSchema(_ context.Context, args []string) int {
-	fs := d.newFlags(commandSchema)
+	fs := d.newFlags(commandConfig + " " + commandSchema)
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	b, err := config.Schema()
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "schema: %v\n", err)
+		fmt.Fprintf(d.Stderr, "config schema: %v\n", err)
 		return exitFindings
 	}
 	if _, err := d.Stdout.Write(b); err != nil {
-		fmt.Fprintf(d.Stderr, "schema: %v\n", err)
+		fmt.Fprintf(d.Stderr, "config schema: %v\n", err)
 		return exitFindings
 	}
 	return exitOK

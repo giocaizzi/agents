@@ -50,6 +50,13 @@ func TestDocs(t *testing.T) {
 			},
 			"local": map[string]any{"type": "stdio", "command": "npx", "args": []any{"-y", "srv"}, "env": map[string]any{"K": "v"}},
 		}}},
+		{"omp", ".omp/mcp.json", apply.JSON, map[string]any{"mcpServers": map[string]any{
+			"web": map[string]any{
+				"type": "http", "url": "https://a.example.com", "headers": map[string]any{"X-Key": "v"},
+				"oauth": map[string]any{"clientId": "c1", "callbackPort": 8765},
+			},
+			"local": map[string]any{"type": "stdio", "command": "npx", "args": []any{"-y", "srv"}, "env": map[string]any{"K": "v"}},
+		}}},
 		{"antigravity", ".agents/mcp_config.json", apply.JSON, map[string]any{"mcpServers": map[string]any{
 			"web": map[string]any{
 				"type": "http", "url": "https://a.example.com", "headers": map[string]any{"X-Key": "v"},

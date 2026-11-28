@@ -150,6 +150,9 @@ type Store interface {
 	// OpencodeCredentials reads the rows of opencode's V2 credential table,
 	// read-only. A missing database returns an error matching fs.ErrNotExist.
 	OpencodeCredentials(dbPath string) ([]OpencodeRow, error)
+	// OmpCredentials reads the rows of oh-my-pi's auth_credentials table,
+	// read-only. A missing database returns an error matching fs.ErrNotExist.
+	OmpCredentials(dbPath string) ([]OmpRow, error)
 	// Exists reports whether a path exists.
 	Exists(path string) bool
 	// ListDir returns the sorted entry names of a directory; nil on error.
@@ -176,4 +179,13 @@ type OpencodeRow struct {
 	Label         string
 	Active        bool
 	Value         []byte // JSON {type, access, refresh, expires, key, metadata}
+}
+
+// OmpRow is one row of oh-my-pi's `auth_credentials` table.
+type OmpRow struct {
+	ID             int64
+	Provider       string
+	CredentialType string
+	DisabledCause  string
+	Data           []byte // JSON {access, refresh, expires, accountId, email, key, enterpriseUrl, enterpriseDomain}
 }

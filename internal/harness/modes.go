@@ -82,3 +82,8 @@ func codexSandbox() map[string]string {
 func antigravityExecution() map[string]string {
 	return map[string]string{config.ExecutionAsk: nativeDefault, config.ExecutionAuto: nativeAuto, config.ExecutionFull: "auto"}
 }
+
+// ompExecution maps the shared execution mode to omp's tools.approvalMode.
+func ompExecution() map[string]string {
+	return map[string]string{config.ExecutionAsk: "always-ask", config.ExecutionAuto: "write", config.ExecutionFull: "yolo"}
+}

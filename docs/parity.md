@@ -22,25 +22,26 @@ Every harness also gets `harness.<name>.settings`, merged as-is into its native 
 | Codex | `~/.codex/config.toml`, `~/.codex/rules/agents.rules`, `~/.codex/AGENTS.md` |
 | opencode | `~/.config/opencode/opencode.jsonc`, `~/.config/opencode/AGENTS.md` |
 | pi | `~/.pi/agent/settings.json`, `mcp.json`, `AGENTS.md` |
+| oh-my-pi (`omp`) | `~/.omp/agent/config.yml`, `lsp.json`, `mcp.json`, `AGENTS.md` |
 | Antigravity | `~/.gemini/antigravity-cli/settings.json`, `~/.gemini/config/mcp_config.json`, `~/.gemini/config/AGENTS.md` |
 
-JSON targets keep the live key order and append new keys; an unchanged target is not rewritten; a symlinked target is refused. Keys an earlier tool wrote and `agents` no longer writes (the old local Claude marketplace entry, opencode `mcp.<name>` servers) are removed once, on the first apply of the file; see [cli.md](cli.md#apply).
+JSON, JSONC, TOML and YAML targets keep the live key order and comments and append new keys; an unchanged target is not rewritten; a symlinked target is refused. Keys an earlier tool wrote and `agents` no longer writes (the old local Claude marketplace entry, opencode `mcp.<name>` servers) are removed once, on the first apply of the file; see [cli.md](cli.md#apply).
 
 ## Dimensions
 
-| Config | Claude Code | Copilot CLI | VS Code | Codex | opencode | pi | Antigravity |
-|---|---|---|---|---|---|---|---|
-| `permissions` | `permissions` allow, deny and ask rules in Claude syntax; `defaultMode` from `harness.claude.default_mode` (default `auto`); `PowerShell(...)` deny rules on Windows | `allowedUrls` (union with the live list) | `chat.tools.terminal.autoApprove`, `chat.tools.urls.autoApprove` (check-only) | `rules/agents.rules`: `prefix_rule` for allow and deny patterns that are literal prefixes; others are skipped with a warning. Codex matches prefixes only, so a deny or ask with a wildcard before its last word (`git push * HEAD:main`) cannot be written; an allow prefix is then skipped too, with a warning naming both, when it could cover a command that pattern matches. A `*` spans words, so the allow overlaps when it agrees with the pattern's literal words before its first `*` word over their common length: `git`, `gh` and `git push --force-with-lease origin` overlap `git push * HEAD:main` and `gh pr merge * --admin*` (the lease allow matches `git push --force-with-lease origin HEAD:main`), `make` and `gh pr view` do not) | `permissions` (allow and ask rules, including `shell` from `allow_commands`, `webfetch` from `allowed_urls` and `external_directory` from `allow_non_workspace_access`) and `policies` (deny) arrays, merged with the live ones | — (GAP: pi has no permission file) | `permissions` allow, ask and deny in Antigravity syntax; patterns with an inner `*` are skipped |
-| `autonomy` | `askUserQuestionTimeout` from `ask_timeout`; `permissions.defaultMode` from `execution_mode` (unless `harness.claude.default_mode`), `sandbox.enabled` (plus `sandbox.autoAllowBashIfSandboxed = false` unless `execution_mode` is `auto` or `full`) from `sandbox_mode` | `defaultPermissionMode` from `execution_mode`, `sandbox.enabled` from `sandbox_mode` | `chat.permissions.default` from `execution_mode`, `chat.agent.sandbox.enabled` from `sandbox_mode` (check-only), plus the Copilot CLI keys in `~/.copilot` | `approval_policy` and `sandbox_mode` (from the shared modes unless `harness.codex.*` is set) | `experimental.subagent_depth`, `permissions` `external_directory` | — | `agentMode`, `toolPermission` (`always-proceed` for `full` when `agent_mode` is unset) and `enableTerminalSandbox` (from the shared modes unless set), `allowNonWorkspaceAccess` |
-| `models.default` (session) | `model`, `effortLevel` | `model` | n/a: no session setting | `model`, `model_reasoning_effort` | `model` | `defaultModel`, `defaultThinkingLevel` | n/a: no session setting |
-| `ui` | `theme`, `tui`, `viewMode`, `outputStyle`, `showTurnDuration`, `terminalProgressBarEnabled`, `timeFormat` | — | `workbench.colorTheme` (check-only) | — | — | — | — |
-| `context` | `autoCompactWindow`, `promptCacheTtl`, `subagentPromptCacheTtl` | — | — | — | `compaction.auto` | — | — |
-| `notifications` | `preferredNotifChannel` | `beep` | — | `tui.notifications` with `bel` | — | — | — |
-| `voice` | `voice` object ([voice.md](voice.md)) | `voice.enabled` | `dictation.enabled`, `agents.voice.language` (check-only) | n/a | n/a | n/a | — (no documented key) |
-| `telemetry` | `env` OpenTelemetry keys; removed when off | — | — | `otel` exporters (OTLP over HTTP) | — | — | — |
-| `lsp` | local `lsp@agents` plugin | `lsp-config.json` | — | — | `lsp` | — | — |
-| `mcp.servers` | `~/.claude.json` `mcpServers` | `mcp-config.json` | via the Copilot files | `mcp_servers` | `mcp.servers` | `mcp.json` | `mcp_config.json` |
-| `plugins` | `enabledPlugins`, `extraKnownMarketplaces` | `enabledPlugins`, `extraKnownMarketplaces` | via the Copilot files | — (plugins are installed by `agents plugins`) | — (installer from the registry checkout) | `packages` (registry checkout plus `harness.pi.packages`) | — |
+| Config | Claude Code | Copilot CLI | VS Code | Codex | opencode | pi | oh-my-pi (`omp`) | Antigravity |
+|---|---|---|---|---|---|---|---|---|
+| `permissions` | `permissions` allow, deny and ask rules in Claude syntax; `defaultMode` from `harness.claude.default_mode` (default `auto`); `PowerShell(...)` deny rules on Windows | `allowedUrls` (union with the live list) | `chat.tools.terminal.autoApprove`, `chat.tools.urls.autoApprove` (check-only) | `rules/agents.rules`: `prefix_rule` for allow and deny patterns that are literal prefixes; others are skipped with a warning. Codex matches prefixes only, so a deny or ask with a wildcard before its last word (`git push * HEAD:main`) cannot be written; an allow prefix is then skipped too, with a warning naming both, when it could cover a command that pattern matches. A `*` spans words, so the allow overlaps when it agrees with the pattern's literal words before its first `*` word over their common length: `git`, `gh` and `git push --force-with-lease origin` overlap `git push * HEAD:main` and `gh pr merge * --admin*` (the lease allow matches `git push --force-with-lease origin HEAD:main`), `make` and `gh pr view` do not) | `permissions` (allow and ask rules, including `shell` from `allow_commands`, `webfetch` from `allowed_urls`, MCP tool patterns from `allowed_mcp` and `external_directory` from `allow_non_workspace_access`) and `policies` (deny) arrays, merged with the live ones | — (GAP: pi has no permission file) | `bash.patterns` (ordered `deny`, `prompt`, `allow` rules in `config.yml`) | `permissions` allow, ask and deny in Antigravity syntax; patterns with an inner `*` are skipped |
+| `autonomy` | `askUserQuestionTimeout` from `ask_timeout`; `permissions.defaultMode` from `execution_mode` (unless `harness.claude.default_mode`), `sandbox.enabled` (plus `sandbox.autoAllowBashIfSandboxed = false` unless `execution_mode` is `auto` or `full`) from `sandbox_mode` | `defaultPermissionMode` from `execution_mode`, `sandbox.enabled` from `sandbox_mode` | `chat.permissions.default` from `execution_mode`, `chat.agent.sandbox.enabled` from `sandbox_mode` (check-only), plus the Copilot CLI keys in `~/.copilot` | `approval_policy` and `sandbox_mode` (from the shared modes unless `harness.codex.*` is set) | `experimental.subagent_depth`, `permissions` `external_directory` | — | `tools.approvalMode` (`always-ask`, `write`, `yolo`) from `execution_mode`, `task.maxRecursionDepth` from `subagent_depth` | `agentMode`, `toolPermission` (`always-proceed` for `full` when `agent_mode` is unset) and `enableTerminalSandbox` (from the shared modes unless set), `allowNonWorkspaceAccess` |
+| `models.default` (session) | `model`, `effortLevel` | `model` | n/a: no session setting | `model`, `model_reasoning_effort` | `model` | `defaultModel`, `defaultThinkingLevel` | `modelRoles.default`, `defaultThinkingLevel`, `hideThinkingBlock` | n/a: no session setting |
+| `ui` | `theme`, `tui`, `viewMode`, `outputStyle`, `showTurnDuration`, `terminalProgressBarEnabled`, `timeFormat` | — | `workbench.colorTheme` (check-only) | — | — | — | `theme.dark` | — |
+| `context` | `autoCompactWindow`, `promptCacheTtl`, `subagentPromptCacheTtl` | — | — | — | `compaction.auto` | — | `compaction.enabled`, `compaction.thresholdTokens` | — |
+| `notifications` | `preferredNotifChannel` | `beep` | — | `tui.notifications` with `bel` | — | — | — | — |
+| `voice` | `voice` object ([voice.md](voice.md)) | `voice.enabled` | `dictation.enabled`, `agents.voice.language` (check-only) | n/a | n/a | n/a | `stt.enabled`, `stt.language` ([voice.md](voice.md)) | — (no documented key) |
+| `telemetry` | `env` OpenTelemetry keys; removed when off | — | — | `otel` exporters (OTLP over HTTP) | — | — | `telemetry.otlpExportEnabled` | — |
+| `lsp` | local `lsp@agents` plugin | `lsp-config.json` | — | — | `lsp` | — | `lsp.enabled`, `lsp.formatOnWrite` in `config.yml`, servers in `lsp.json` | — |
+| `mcp.servers` | `~/.claude.json` `mcpServers` | `mcp-config.json` | via the Copilot files | `mcp_servers` | `mcp.servers` | `mcp.json` | `mcp.json` | `mcp_config.json` |
+| `plugins` | `enabledPlugins`, `extraKnownMarketplaces` | `enabledPlugins`, `extraKnownMarketplaces` | via the Copilot files | — (plugins are installed by `agents plugins`) | — (installer from the registry checkout) | `packages` (registry checkout plus `harness.pi.packages`) | — (marketplace and plugins managed by `agents plugins`; extra `harness.omp.extensions` in `config.yml`) | — |
 
 A harness's own keys (`harness.<name>.*`) are written where the harness has a matching setting; see the typed keys in [config.md](config.md#harnessname).
 
@@ -52,6 +53,7 @@ A harness's own keys (`harness.<name>.*`) are written where the harness has a ma
 | Copilot CLI | `oauthClientId`, `oauthPublicClient`, `auth.redirectPort`. unverified: `auth.redirectPort` is not among the documented remote-server fields of the Copilot CLI reference |
 | Codex | `oauth.client_id`, `oauth.callback_port` |
 | pi | `oauth.clientId`, `oauth.callbackPort` |
+| oh-my-pi (`omp`) | `oauth.clientId`, `oauth.callbackPort` |
 | Antigravity | `oauth.clientId`; no port setting, a configured port is left out with a warning |
 | opencode | `oauth.client_id`, `oauth.callback_port` |
 
@@ -59,7 +61,7 @@ The redirect host each harness sends is in [cli.md](cli.md#oauth-redirect-hosts)
 
 ### Workspaces
 
-`agents mcp sync` (and `agents apply`, for configured workspaces) writes MCP files under a workspace root: `.mcp.json` for Claude Code, Copilot CLI and VS Code (shared, with both OAuth styles), `.codex/config.toml`, `.pi/mcp.json`, `opencode.json` (opencode 2 layout: `mcp.servers.<name>`, OAuth as `oauth.client_id` and `oauth.callback_port`) and `.agents/mcp_config.json`. In Codex's user config each workspace path is also marked `trust_level = "trusted"`.
+`agents mcp sync` (and `agents apply`, for configured workspaces) writes MCP files under a workspace root: `.mcp.json` for Claude Code, Copilot CLI and VS Code (shared, with both OAuth styles), `.codex/config.toml`, `.pi/mcp.json`, `.omp/mcp.json`, `opencode.json` (opencode 2 layout: `mcp.servers.<name>`, OAuth as `oauth.client_id` and `oauth.callback_port`) and `.agents/mcp_config.json`. In Codex's user config each workspace path is also marked `trust_level = "trusted"`.
 
 ## Models
 
@@ -70,8 +72,9 @@ The redirect host each harness sends is in [cli.md](cli.md#oauth-redirect-hosts)
 | Claude Code | n/a: no settings-level per-subagent override; the plugin's frontmatter model applies | `model`, `effortLevel` |
 | Copilot CLI | `subagents.agents."<plugin>:<agent>"` = `{model, effortLevel}` in `~/.copilot/settings.json` | `model` |
 | opencode | `agents.<agent>.model` in `opencode.jsonc` (the bare agent name; no effort field) | `model` |
+| oh-my-pi (`omp`) | `task.agentModelOverrides.<agent>` = `"<model>[:<effort>]"` in `config.yml` (the bare agent name) | `modelRoles.default`, `defaultThinkingLevel` |
 | Codex | n/a: would mean rewriting plugin-generated files | `model`, `model_reasoning_effort` |
 | pi | n/a: same | `defaultModel`, `defaultThinkingLevel` |
 | VS Code, Antigravity | n/a | n/a |
 
-A tier names one native model id per harness. A harness without an id for a tier keeps its plugin or session default; there is no translation between model namespaces. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error, an assignment matching no installed agent as a warning, and an assignment a harness cannot honour as info.
+A tier names one native model id per harness. A harness without an id for a tier keeps its plugin or session default; there is no translation between model namespaces. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error, an assignment matching no installed agent as a warning, and an assignment a harness cannot honour as info.

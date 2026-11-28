@@ -18,6 +18,7 @@ How the mapping reaches a harness:
 | Codex | No dictation: `/voice` starts a realtime spoken conversation (cloud), not dictation into the prompt; the desktop app has its own dictation | — | Not mapped (no CLI dictation) | — | — | — | — | — | — | Use the OS dictation |
 | opencode | No dictation found | — | Not mapped (no dictation) | — | — | — | — | — | — | Use the OS dictation |
 | pi | Not implemented | — | — | — | — | — | — | — | — | Use the OS dictation |
+| oh-my-pi (`omp`) | Yes: local speech-to-text (`stt`) | Local: transcription runs on the machine | `stt.enabled` | No key | No key | `stt.language` | `harness/omp.go`; `~/.omp/agent/config.yml` | `check -live` reports a differing `stt` mapping | Local STT engine configured in `omp` | None |
 | Antigravity | Yes: `/voice dictate`, `/record` or F5; `/voice live` or F6 is a spoken conversation | Cloud: a transcription service; no speech model is stored on disk, only an audio encoder. Voice mode streams to Gemini Live | Not mapped: no documented settings key | — | — | — | — | — | Vendor-hosted, none on disk | `/logout` and sign in once to grant the dictation permission; not for business or enterprise accounts |
 
 ## Shared speech model

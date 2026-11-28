@@ -29,16 +29,6 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 
 ## Commands
 
-### `init`
-
-Writes a starter `config.toml` (mode 0600) in the config directory with the schema comment, `schema_version = 1` and the detected harnesses, plus commented examples. It does nothing and says so when the file exists.
-
-| Flag | Meaning |
-|---|---|
-| `-force` | Overwrite an existing file |
-| `-print` | Write the starter file to stdout and touch nothing |
-| `-file` | Write to this path instead of the default |
-
 ### `check`
 
 Validates the resolved config (schema version, harness names, declared layers and tiers, MCP server shape, OAuth values), the plugin registry and the model assignments, and renders every target to report warnings (skipped entries). A key set in the config that a selected harness ignores is reported once per key: info when the harness has no such setting, a warning when it has one that `agents` does not write yet ([feature matrix](features.md)). Findings are errors, warnings or info; only errors give exit 1.
@@ -46,30 +36,25 @@ Validates the resolved config (schema version, harness names, declared layers an
 | Flag | Meaning |
 |---|---|
 | `-live` | Also report native files that differ from what `apply` would write |
-| `-json` | Print `{"findings": [...]}` with `where`, `message` and `severity` |
+| `-v` | Say why a harness ignores a key (documentation evidence); the default lists only the harness names |
+| `-json` | Print `{"findings": [...]}` with `where`, `message` and `severity`; always includes the evidence |
 
 `agents check -file -` reads the config from stdin, so an edit step can check a rendered config before it is written.
 
-### `config show`
+### `config`
 
-Prints the resolved config as TOML. `-json` prints JSON; `-origin` appends the layer that set each key (`default`, a file path, `os darwin`, `profile work`, `env AGENTS_PROFILE`, `flag -profile`, `auto-detect`).
+Bare `agents config` is `config show`.
 
-### `schema`
-
-Prints the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ.
-
-### `features`
-
-Prints the [feature matrix](features.md): one row per config key, one column per harness, `✓` when `apply` writes the key, `-` when the harness has no such setting and `planned` when it has one that `agents` does not write yet. Reads no configuration.
-
-| Flag | Meaning |
+| Command | Meaning |
 |---|---|
-| `-harnesses` | Comma-separated harnesses to show (default: all) |
-| `-json` | Print `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
+| `config show [-json] [-origin]` | Print the resolved config as TOML (or JSON). `-origin` appends the layer that set each key (`default`, a file path, `os darwin`, `profile work`, `env AGENTS_PROFILE`, `flag -profile`, `auto-detect`) |
+| `config init [-force] [-print] [-file path]` | Write a starter `config.toml` (mode `0600`) with the schema comment, `schema_version = 1` and the detected harnesses, plus commented examples. Does nothing when the file exists unless `-force` is set; `-print` writes to stdout without touching disk |
+| `config schema` | Print the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ |
+| `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
 
 ### `render`
 
-Prints each target path and the keys `agents` manages in it, without writing anything. `-harness <name>` limits the output to one harness.
+Prints each target path with its owner and format and, on the next line, the top-level keys `agents` manages in it, without writing anything. `-full` prints the managed content of each target instead (secrets redacted). `-harness <name>` limits the output to one harness.
 
 ### `apply`
 
@@ -85,7 +70,7 @@ How apply treats files:
 
 - **State manifest.** `agents` records the keys it wrote in each file in `<state>/apply.json`. Only keys listed there are ever removed: a key you dropped from the config disappears from the live file on the next apply, a key `agents` never wrote is never touched. A file `agents` created and no longer produces is deleted, unless you edited it (then it is reported as `drift`, left in place and forgotten by the manifest). Losing the manifest loses removals, not your files.
 - **One-time migration.** The first apply of a path that has no manifest entry also deletes the few keys an earlier tool wrote there (for example the local Claude marketplace entry of 0.2 and opencode `mcp.<name>` entries now written under `mcp.servers`). Every later deletion comes from the manifest.
-- **Formats.** JSON, JSONC and TOML files are edited in place: comments, key order and unrelated formatting are preserved and new keys are appended. An unchanged file is not rewritten.
+- **Formats.** JSON, JSONC, TOML and YAML files are edited in place: comments, key order and unrelated formatting are preserved and new keys are appended. An unchanged file is not rewritten.
 - **Diffs.** `-n` prints a unified diff in which values of keys `agents` does not manage show as `unmanaged` and every secret as `redacted`; a file that cannot be scanned prints "diff unavailable" rather than the raw text. The old value of a managed key removed from the config prints as `«removed»` on the `-` line that held it, whatever its path, because the manifest holds no values and the secret it held is no longer known.
 - **Concurrent edits.** Each write is atomic and compares the file with what was read just before; if another program changed it meanwhile the write is refused with an error and nothing is overwritten. Re-run `agents apply`.
 - **Permissions.** A new file is created with mode `0600`; an existing file keeps its mode, except one that receives expanded secrets (`expand_env`), which is tightened to `0600` before the write. Symlinked targets are refused. On Windows `0600` is not enforced: chmod only clears the read-only attribute, so a file holding secrets relies on the user profile's ACLs, and a read-only file is made writable and overwritten.
@@ -127,6 +112,7 @@ A provider that matches redirect URIs exactly needs the redirect each harness ac
 | Claude Code | `http://localhost:<port>/callback` |
 | Codex | `http://127.0.0.1:<port>/callback` |
 | pi | `http://127.0.0.1:<port>/callback` |
+| oh-my-pi (`omp`) | `http://127.0.0.1:<port>/callback` |
 | Antigravity | Fixed `https://antigravity.google/oauth-callback`; there is no port setting, so a configured port is left out with a warning |
 | Copilot CLI | Not verified: `auth.redirectPort` is written, but it is not among the CLI's documented server fields |
 | opencode | Not verified: only the client id is written |
@@ -141,9 +127,9 @@ Bare `agents plugins` is `plugins list`. Plugins come from `[plugins]` in the co
 |---|---|
 | `plugins list [-json] [-harness h]` | Installed versus upstream versions per harness. `?` marks versions compared against the local checkout because the remote was unreachable |
 | `plugins update [-n] [-force] [-harness h]` | Pull the checkout at most once every 24 hours (`-force` pulls always), then update stale plugins and install missing ones through each harness's own CLI |
-| `plugins prune [-n]` | Remove superseded Claude and Codex cache versions and the obsolete Antigravity plugin |
+| `plugins prune [-n]` | Remove superseded Claude, Codex and oh-my-pi cache versions and the obsolete Antigravity plugin |
 
-Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` are the same. A behind harness whose CLI is not on `PATH` is skipped with a warning. pi counts as installed when its `packages` entry resolves to the checkout, and `update` brings it current through the pull; opencode gets copies made by the checkout's installer, re-run by `update`. With the remote unreachable, `update` changes nothing and exits 1.
+Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` are the same. A behind harness whose CLI is not on `PATH` is skipped with a warning. pi counts as installed when its `packages` entry resolves to the checkout, and `update` brings it current through the pull; oh-my-pi registers or updates the marketplace and installs or upgrades plugins via `omp plugin`; opencode gets copies made by the checkout's installer, re-run by `update`. With the remote unreachable, `update` changes nothing and exits 1.
 
 ### `models`
 
@@ -170,8 +156,8 @@ In `models tiers` a cell is the tier's model id, `plugin default` (the tier has 
 **When:** a new machine, or the first use of `agents`.
 **Preconditions:** the harnesses you use are installed and have been started once.
 
-1. `agents init` writes the starter file. Use `agents init -print` to read it first.
-2. Edit the file (path printed by `init`; keys in [config.md](config.md)). The `#:schema` line gives completion in editors.
+1. `agents config init` writes the starter file. Use `agents config init -print` to read it first.
+2. Edit the file (path printed by `config init`; keys in [config.md](config.md)). The `#:schema` line gives completion in editors.
 3. `agents check` and fix errors.
 4. `agents apply -n` and read the diff.
 5. `agents apply`.
@@ -207,7 +193,7 @@ Instruction layers are Markdown files in `instructions.dir` (default `<config di
 4. `agents prompt show -profile work -harness codex` previews one cell.
 5. `agents apply`.
 
-The composed text is written whole to `~/.claude/CLAUDE.md`, `~/.copilot/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.pi/agent/AGENTS.md` and `~/.gemini/config/AGENTS.md`. An empty composition writes nothing.
+The composed text is written whole to `~/.claude/CLAUDE.md`, `~/.copilot/copilot-instructions.md`, `~/.codex/AGENTS.md`, `~/.config/opencode/AGENTS.md`, `~/.pi/agent/AGENTS.md`, `~/.omp/agent/AGENTS.md` and `~/.gemini/config/AGENTS.md`. An empty composition writes nothing.
 
 ### Inspect and update plugins
 
@@ -225,7 +211,7 @@ The composed text is written whole to `~/.claude/CLAUDE.md`, `~/.copilot/copilot
 
 0.3 is a standalone tool. What changed and what to do:
 
-1. **Config location.** The config is `$XDG_CONFIG_HOME/agents/config.toml` (`~/.config/agents/config.toml`; `%APPDATA%\agents\config.toml` on Windows). Run `agents init -print` for a starter, move your settings over, then `agents check`. `AGENTS_CONFIG` or `-file` points at another file.
+1. **Config location.** The config is `$XDG_CONFIG_HOME/agents/config.toml` (`~/.config/agents/config.toml`; `%APPDATA%\agents\config.toml` on Windows). Run `agents config init -print` for a starter, move your settings over, then `agents check`. `AGENTS_CONFIG` or `-file` points at another file.
 2. **No project config.** A project-level `agents.toml` is no longer read. Move what it set into the user config (a profile or `[os.<goos>]` overlay if it is machine-specific).
 3. **Registry checkout.** The plugin registry is now checked out at `<data>/registries/<owner>/<repo>` (set `plugins.registry = "owner/repo"`). Run `agents plugins update` once to create it; the old location is not read and can be removed.
 4. **Tiers replace role-based models.** Declare tiers under `[models.tiers.<name>]` with one model id per harness, name the main one in `models.default` and map agents with `[models.assign]`. See [config.md](config.md#models).
