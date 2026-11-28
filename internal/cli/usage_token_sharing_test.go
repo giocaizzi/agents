@@ -42,8 +42,11 @@ func sharingRowText(t *testing.T, out string) {
 	if len(rows) != 1 {
 		t.Fatalf("openai rows = %q", rows)
 	}
-	if got, want := strings.Join(strings.Fields(rows[0]), " "), "openai ChatGPT sign-in (token sharing) pi"; got != want {
+	if got, want := strings.Join(strings.Fields(rows[0]), " "), "openai · ChatGPT sign-in (token sharing)"; got != want {
 		t.Errorf("row = %q, want %q", got, want)
+	}
+	if !strings.Contains(out, "harnesses: pi\n") {
+		t.Errorf("no harnesses line:\n%s", out)
 	}
 	if !strings.Contains(out, "! usage not visible for this login type") {
 		t.Errorf("no note line:\n%s", out)
