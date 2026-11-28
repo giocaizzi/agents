@@ -145,6 +145,11 @@ In `models tiers` a cell is the tier's model id, `plugin default` (the tier has 
 
 `usage [-provider id]` queries every discovered provider account and rewrites the usage cache in `<cache>`; a provider that fails keeps its last values, marked stale. `doctor [-q] [-json]` reads the config and that cache only (no network) and advises on model drift, capacity and accounts; `-q` prints nothing when there is nothing to report.
 
+Usage is grouped into separate account blocks: provider, plan and account on
+the heading, harnesses on their own line, then limits labeled with percentages
+used, remaining amounts and reset times. MCP OAuth credentials are not model
+provider accounts and are excluded from usage discovery.
+
 ### `version` and `help`
 
 `agents version` (or `-v`) prints the build version, `dev` when unavailable. `agents help [command...]` shows help for a path.

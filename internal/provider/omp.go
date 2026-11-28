@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"strconv"
+	"strings"
 )
 
 type ompData struct {
@@ -34,6 +35,9 @@ func readOmp(st Store) []Account {
 func ompRowAccounts(st Store, rows []OmpRow) []Account {
 	var out []Account
 	for _, r := range rows {
+		if strings.HasPrefix(r.Provider, "mcp_oauth:") {
+			continue
+		}
 		var d ompData
 		if err := json.Unmarshal(r.Data, &d); err != nil {
 			a := unreadable(r.Provider, harnessOMP)

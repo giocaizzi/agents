@@ -92,19 +92,24 @@ func renderOMP(c *config.Config, b *builder) error {
 		})
 	}
 	if mcp := b.mcpServers(); len(mcp) > 0 {
-		entries := mcpJSON(mcp, true)
-		for name, s := range mcp {
-			if s.Type == "" && s.URL != "" {
-				entries[name].(map[string]any)["type"] = "http"
-			}
-		}
 		b.add(apply.Target{
 			Owner: string(config.OMP), Path: filepath.Join(base, "mcp.json"), Format: apply.JSON,
-			Managed: map[string]any{keyMCPServers: entries}, Mode: 0o600,
+			Managed: map[string]any{keyMCPServers: ompMCPJSON(mcp)}, Mode: 0o600,
 		})
 	}
 	b.instructions(config.OMP, filepath.Join(base, "AGENTS.md"))
 	return nil
+}
+
+func ompMCPJSON(servers map[string]config.MCPServer) map[string]any {
+	out := make(map[string]any, len(servers))
+	for name, s := range servers {
+		if s.Type == "" && s.URL != "" {
+			s.Type = "http"
+		}
+		out[name] = mcpJSONServer(s, true)
+	}
+	return out
 }
 
 // ompAgentModels maps each assigned agent's bare name to its omp selector,

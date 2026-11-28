@@ -189,9 +189,11 @@ func TestRenderTokenSharingRow(t *testing.T) {
 	if strings.Contains(out.String(), "same account?") || !strings.Contains(out.String(), "unknown · identity unknown") {
 		t.Errorf("render:\n%s", out.String())
 	}
-	if !slices.ContainsFunc(strings.Split(out.String(), "\n"), func(l string) bool {
-		return strings.Join(strings.Fields(l), " ") == "openai ChatGPT sign-in (token sharing) pi"
+	if !slices.ContainsFunc(strings.Split(out.String(), "\n\n"), func(block string) bool {
+		return strings.Contains(block, usg.NameTokenSharing) &&
+			strings.Contains(block, "harnesses: pi") &&
+			strings.Contains(block, usg.NoteSharingNotVisible)
 	}) {
-		t.Errorf("no token-sharing row:\n%s", out.String())
+		t.Errorf("token-sharing account is not grouped with its harness and visibility warning:\n%s", out.String())
 	}
 }

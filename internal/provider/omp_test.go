@@ -64,6 +64,14 @@ func TestReadOmpCredentials(t *testing.T) {
 			ID: 5, Provider: "broken", CredentialType: "oauth",
 			Data: []byte(`not json`),
 		},
+		{
+			ID: 6, Provider: "mcp_oauth:profile:default:https://mcp.example.com/mcp", CredentialType: "oauth",
+			Data: []byte(`{"access":"mcp-test-token"}`),
+		},
+		{
+			ID: 7, Provider: "mcp_oauth:https://mcp.example.com/mcp", CredentialType: "oauth",
+			Data: []byte(`not json`),
+		},
 	}
 
 	got := readOmp(st)
