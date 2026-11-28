@@ -6,6 +6,8 @@ USAGE
 OPTIONS
   -file string
     	config file (default: $AGENTS_CONFIG, else the user config.toml); - reads stdin
+  -full
+    	print the managed content of each target, not only its keys
   -harness string
     	print only the targets of this harness
   -harnesses string

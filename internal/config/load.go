@@ -322,6 +322,7 @@ func detect(opts Options) []Harness {
 		Codex:       filepath.Join(opts.Home, ".codex"),
 		OpenCode:    filepath.Join(opts.Home, ".config", "opencode"),
 		Pi:          filepath.Join(opts.Home, ".pi"),
+		OMP:         filepath.Join(opts.Home, ".omp"),
 		Antigravity: filepath.Join(opts.Home, ".gemini", "antigravity-cli"),
 	}
 	var out []Harness

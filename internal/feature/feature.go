@@ -129,12 +129,13 @@ const (
 	codex       = "codex"
 	opencode    = "opencode"
 	pi          = "pi"
+	omp         = "omp"
 	antigravity = "antigravity"
 )
 
 // HarnessIDs lists the harness ids in canonical order.
 func HarnessIDs() []string {
-	return []string{claude, copilot, vscode, codex, opencode, pi, antigravity}
+	return []string{claude, copilot, vscode, codex, opencode, pi, omp, antigravity}
 }
 
 // Checked is the month the unsupported and planned evidence was gathered.
@@ -155,6 +156,8 @@ func Source(h string) string {
 		return "https://opencode.ai/docs/config"
 	case pi:
 		return "https://github.com/badlogic/pi-mono, coding-agent settings"
+	case omp:
+		return "https://github.com/can1357/oh-my-pi, coding-agent documentation"
 	case antigravity:
 		return "Antigravity CLI settings documentation"
 	}

@@ -3,7 +3,7 @@
 # agents
 
 **One config file for every AI coding harness.**  
-Write native settings, instructions, plugins, MCP servers and model tiers for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi and Antigravity, and track provider usage.
+Write native settings, instructions, plugins, MCP servers and model tiers for Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, oh-my-pi and Antigravity, and track provider usage.
 
 [![Release](https://img.shields.io/github/v/release/giocaizzi/agents?sort=semver)](https://github.com/giocaizzi/agents/releases/latest)
 [![CI](https://github.com/giocaizzi/agents/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/giocaizzi/agents/actions/workflows/ci.yml)
@@ -26,7 +26,7 @@ Each AI coding harness has its own settings format, permission syntax, instructi
 - **Workspace MCP sync**: write each project's native MCP files, with pre-registered OAuth clients.
 - **Usage and health**: live provider quota (`agents usage`) and advice on model drift and capacity (`agents doctor`).
 
-Supported harnesses: Claude Code, Copilot CLI, VS Code, Codex, opencode, pi and Antigravity. What each one receives is in the [feature matrix](docs/features.md).
+Supported harnesses: Claude Code, Copilot CLI, VS Code, Codex, opencode, pi, oh-my-pi (`omp`) and Antigravity. What each one receives is in the [feature matrix](docs/features.md).
 
 ## Install
 
@@ -40,8 +40,8 @@ make install                                               # from a clone: ~/.lo
 ## Quickstart
 
 ```sh
-agents init          # write a starter config.toml (detects installed harnesses)
-# edit ~/.config/agents/config.toml (the path init printed)
+agents config init   # write a starter config.toml (detects installed harnesses)
+# edit ~/.config/agents/config.toml (the path config init printed)
 agents check         # validate the config
 agents apply -n      # preview the diff, write nothing
 agents apply         # write the native files
@@ -73,15 +73,13 @@ The config lives in `$XDG_CONFIG_HOME/agents/config.toml` (`%APPDATA%\agents` on
 
 | Command | Does |
 |---|---|
-| `init` | write a starter config |
 | `check` | validate the config (`-live` also compares the native files) |
-| `config show` | print the resolved config and where each key came from |
 | `render`, `apply` | print or write the native files (`apply -n` previews) |
+| `config` | inspect (`show`), scaffold (`init`), JSON Schema (`schema`) and feature matrix (`features`) |
 | `prompt` | edit, show and check instruction layers |
 | `mcp sync`, `mcp add` | write workspace MCP files |
 | `plugins` | list, update and prune plugins |
 | `models`, `usage`, `doctor` | model tiers and catalog, provider quota, advice |
-| `features`, `schema` | the support matrix and the JSON Schema |
 
 `agents help <command>` shows the arguments and flags of each; the runbooks are in [docs/cli.md](docs/cli.md).
 

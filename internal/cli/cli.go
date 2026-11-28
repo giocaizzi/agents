@@ -81,10 +81,6 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		return d.runCheck(ctx, rest)
 	case commandConfig:
 		return d.runConfig(ctx, rest)
-	case commandSchema:
-		return d.runSchema(ctx, rest)
-	case commandFeatures:
-		return d.runFeatures(ctx, rest)
 	case commandRender:
 		return d.runRender(ctx, rest)
 	case commandApply:
@@ -101,8 +97,6 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		return d.runDoctor(rest)
 	case commandPlugins:
 		return d.runPlugins(ctx, rest)
-	case "init":
-		return d.runInit(ctx, rest)
 	case commandVersion, "--version", "-v":
 		fs := d.newFlags(commandVersion)
 		if err := fs.Parse(rest); err != nil {

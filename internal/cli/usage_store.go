@@ -299,3 +299,47 @@ func (s osStore) OpencodeCredentials(dbPath string) ([]provider.OpencodeRow, err
 	}
 	return out, nil
 }
+
+// OmpCredentials reads oh-my-pi's auth_credentials table, read-only.
+func (s osStore) OmpCredentials(dbPath string) ([]provider.OmpRow, error) {
+	path := filepath.Clean(dbPath)
+	if _, err := os.Stat(path); err != nil {
+		return nil, fmt.Errorf("omp database: %w", err)
+	}
+	db, err := sql.Open("sqlite", sqliteDSN(path))
+	if err != nil {
+		return nil, fmt.Errorf("open omp database: %w", err)
+	}
+	defer db.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), s.limit())
+	defer cancel()
+	rows, err := db.QueryContext(ctx, `SELECT id, provider, credential_type, disabled_cause, data FROM auth_credentials`)
+	if err != nil {
+		return nil, fmt.Errorf("query omp credentials: %w", err)
+	}
+	defer rows.Close()
+
+	var out []provider.OmpRow
+	for rows.Next() {
+		var (
+			id                            int64
+			prov, credType, disabledCause sql.NullString
+			data                          []byte
+		)
+		if err := rows.Scan(&id, &prov, &credType, &disabledCause, &data); err != nil {
+			return nil, fmt.Errorf("read omp credential: %w", err)
+		}
+		out = append(out, provider.OmpRow{
+			ID:             id,
+			Provider:       prov.String,
+			CredentialType: credType.String,
+			DisabledCause:  disabledCause.String,
+			Data:           data,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read omp credentials: %w", err)
+	}
+	return out, nil
+}

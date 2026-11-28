@@ -30,6 +30,9 @@ import (
 //   - Claude Code: no settings-level per-subagent model override (only the
 //     session `model` and a global subagent environment variable), so the
 //     plugin frontmatter pin applies. Session: model and effortLevel.
+//   - omp: per agent, task.agentModelOverrides.<agent> = "provider/id[:effort]"
+//     in ~/.omp/agent/config.yml (bare agent name without the plugin prefix).
+//     Session: modelRoles.default and defaultThinkingLevel.
 //   - Codex, pi: no user-level per-agent override without rewriting
 //     plugin-generated files. Session: codex model and
 //     model_reasoning_effort; pi defaultModel and defaultThinkingLevel.
@@ -41,14 +44,14 @@ const keyModel = "model"
 // SupportsPerAgent reports whether agents can set a per-agent model for h
 // through the harness's own user-level settings.
 func SupportsPerAgent(h config.Harness) bool {
-	return h == config.Copilot || h == config.OpenCode
+	return h == config.Copilot || h == config.OpenCode || h == config.OMP
 }
 
 // SupportsSession reports whether agents sets the main session model of h
 // from the default tier.
 func SupportsSession(h config.Harness) bool {
 	switch h {
-	case config.Claude, config.Copilot, config.Codex, config.OpenCode, config.Pi:
+	case config.Claude, config.Copilot, config.Codex, config.OpenCode, config.Pi, config.OMP:
 		return true
 	case config.VSCode, config.Antigravity:
 		return false

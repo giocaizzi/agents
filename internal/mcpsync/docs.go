@@ -47,6 +47,8 @@ func Docs(servers map[string]ServerEntry, harnesses []string) []Doc {
 			docs = append(docs, Doc{h, CodexTargetRelPath, apply.TOML, codexDoc(servers)})
 		case "pi":
 			docs = append(docs, Doc{h, PiTargetRelPath, apply.JSON, nestedDoc(servers, true)})
+		case "omp":
+			docs = append(docs, Doc{h, OMPTargetRelPath, apply.JSON, nestedDoc(servers, true)})
 		case "opencode":
 			docs = append(docs, Doc{h, OpenCodeRelPath, apply.JSON, openCodeDoc(servers)})
 		case "antigravity":

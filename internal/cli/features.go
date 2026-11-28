@@ -15,7 +15,7 @@ import (
 // runFeatures prints the feature matrix: which config keys each harness
 // supports.
 func (d Deps) runFeatures(_ context.Context, args []string) int {
-	fs := d.newFlags(commandFeatures)
+	fs := d.newFlags(commandConfig + " " + commandFeatures)
 	harnesses := fs.String("harnesses", "", "comma-separated harnesses to show (default: all)")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
@@ -27,7 +27,7 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 		for h := range strings.SplitSeq(*harnesses, ",") {
 			h = strings.TrimSpace(h)
 			if !config.Harness(h).Valid() {
-				fmt.Fprintf(d.Stderr, "features: unknown harness %q\n", h)
+				fmt.Fprintf(d.Stderr, "config features: unknown harness %q\n", h)
 				return exitUsage
 			}
 			if !slices.Contains(ids, h) {
@@ -47,7 +47,7 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 		enc := json.NewEncoder(d.Stdout)
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(out); err != nil {
-			fmt.Fprintf(d.Stderr, "features: %v\n", err)
+			fmt.Fprintf(d.Stderr, "config features: %v\n", err)
 			return exitFindings
 		}
 		return exitOK
@@ -66,7 +66,7 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 		fmt.Fprintf(tw, "%s\t%s\n", f.Key, strings.Join(cells, "\t"))
 	}
 	if err := tw.Flush(); err != nil {
-		fmt.Fprintf(d.Stderr, "features: %v\n", err)
+		fmt.Fprintf(d.Stderr, "config features: %v\n", err)
 		return exitFindings
 	}
 	fmt.Fprintln(d.Stdout, "\n✓ written   - no native setting   planned: the harness has one, agents does not write it yet")

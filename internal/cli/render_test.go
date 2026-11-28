@@ -53,3 +53,24 @@ func TestRenderRedactsSensitiveValues(t *testing.T) {
 		t.Errorf("render printed the secret:\n%s", e.out)
 	}
 }
+
+func TestRenderSummaryAndFull(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"omp\"]\n[autonomy]\nexecution_mode = \"auto\"\n")
+
+	if code := e.run("render", "-file", p); code != 0 {
+		t.Fatalf("exit = %d, err = %s", code, e.errOut)
+	}
+	got := e.out.String()
+	if !strings.Contains(got, "(omp, yaml)") || !strings.Contains(got, "keys: tools") || strings.Contains(got, "approvalMode") {
+		t.Errorf("summary mode:\n%s", got)
+	}
+
+	if code := e.run("render", "-full", "-file", p); code != 0 {
+		t.Fatalf("full exit = %d, err = %s", code, e.errOut)
+	}
+	if !strings.Contains(e.out.String(), "approvalMode: write") {
+		t.Errorf("full mode lacks the YAML body:\n%s", e.out)
+	}
+}

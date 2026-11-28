@@ -16,16 +16,18 @@ import (
 
 // fakeStore is an in-memory Store.
 type fakeStore struct {
-	home    string
-	goos    string
-	now     time.Time
-	files   map[string]string
-	secrets map[string]string // service + "\x00" + account
-	env     map[string]string
-	canon   map[string]string        // Canonical mapping
-	alias   map[string]string        // canonical path -> the path SameFile treats it as
-	rows    map[string][]OpencodeRow // by database path
-	rowsErr error                    // returned for any database not in rows, instead of ErrNotExist
+	home       string
+	goos       string
+	now        time.Time
+	files      map[string]string
+	secrets    map[string]string // service + "\x00" + account
+	env        map[string]string
+	canon      map[string]string        // Canonical mapping
+	alias      map[string]string        // canonical path -> the path SameFile treats it as
+	rows       map[string][]OpencodeRow // by database path
+	rowsErr    error                    // returned for any database not in rows, instead of ErrNotExist
+	ompRows    map[string][]OmpRow      // by database path
+	ompRowsErr error                    // returned for any database not in ompRows, instead of ErrNotExist
 }
 
 var testNow = time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC)
@@ -39,6 +41,7 @@ func newFake(goos string) *fakeStore {
 		secrets: map[string]string{},
 		env:     map[string]string{},
 		rows:    map[string][]OpencodeRow{},
+		ompRows: map[string][]OmpRow{},
 	}
 }
 
@@ -77,6 +80,16 @@ func (f *fakeStore) OpencodeCredentials(db string) ([]OpencodeRow, error) {
 	}
 	if f.rowsErr != nil {
 		return nil, f.rowsErr
+	}
+	return nil, &fs.PathError{Op: "open", Path: db, Err: fs.ErrNotExist}
+}
+
+func (f *fakeStore) OmpCredentials(db string) ([]OmpRow, error) {
+	if r, ok := slashed(f.ompRows)[filepath.ToSlash(db)]; ok {
+		return r, nil
+	}
+	if f.ompRowsErr != nil {
+		return nil, f.ompRowsErr
 	}
 	return nil, &fs.PathError{Op: "open", Path: db, Err: fs.ErrNotExist}
 }

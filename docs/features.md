@@ -12,96 +12,100 @@ The table is Go code (`internal/feature`); it also feeds the descriptions in the
 
 ## Matrix
 
-| Key | Claude Code | Copilot CLI | VS Code | Codex | opencode | pi | Antigravity |
-| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
-| `instructions` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `models.default` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `models.tiers` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `models.assign` | — | ✓ | ✓ | — | ✓ | — | — |
-| `models.default_effort_level` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — |
-| `models.show_thinking_summaries` | ✓ | ✓ | ✓ | planned | — | ✓ | — |
-| `autonomy.execution_mode` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
-| `autonomy.sandbox_mode` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
-| `autonomy.allow_non_workspace_access` | planned | — | planned | — | ✓ | — | ✓ |
-| `autonomy.subagent_depth` | — | ✓ | ✓ | — | ✓ | — | — |
-| `autonomy.allow_subagent_invocations` | — | — | ✓ | — | — | — | — |
-| `autonomy.ask_timeout` | ✓ | — | — | — | — | — | — |
-| `permissions.allow_commands` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.allowed_urls` | ✓ | ✓ | ✓ | — | ✓ | — | ✓ |
-| `permissions.allow_command_patterns` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.deny_read` | ✓ | — | — | — | ✓ | — | ✓ |
-| `permissions.deny_write` | ✓ | — | — | — | ✓ | — | ✓ |
-| `permissions.deny_command_patterns` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.deny_command_exact` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.deny_command_prefixes` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.ask_command_prefixes` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ |
-| `permissions.allowed_mcp` | ✓ | — | — | — | planned | — | ✓ |
-| `permissions.reasons` | — | — | — | ✓ | — | — | — |
-| `context.auto_compact` | ✓ | — | ✓ | — | ✓ | ✓ | — |
-| `context.auto_compact_window` | ✓ | — | — | — | — | planned | — |
-| `context.prompt_cache_ttl` | ✓ | — | — | — | — | — | — |
-| `context.subagent_prompt_cache_ttl` | ✓ | — | — | — | — | — | — |
-| `context.max_turn_tokens` | — | — | — | — | — | — | — |
-| `context.max_tokens` | ✓ | — | — | — | — | — | — |
-| `ui.theme` | ✓ | planned | ✓ | planned | planned | ✓ | ✓ |
-| `ui.tui_mode` | ✓ | — | — | — | — | — | — |
-| `ui.view_mode` | ✓ | — | — | — | — | — | — |
-| `ui.output_style` | ✓ | — | — | — | — | — | — |
-| `ui.show_turn_duration` | ✓ | — | — | — | — | — | — |
-| `ui.progress_bar` | ✓ | — | — | — | — | — | — |
-| `ui.time_format` | ✓ | — | — | — | — | — | — |
-| `notifications.terminal_bell` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ |
-| `voice.enabled` | ✓ | ✓ | ✓ | — | — | — | — |
-| `voice.mode` | ✓ | — | — | — | — | — | — |
-| `voice.auto_submit` | ✓ | — | — | — | — | — | — |
-| `voice.language` | ✓ | — | ✓ | — | — | — | — |
-| `telemetry.enabled` | ✓ | — | ✓ | ✓ | — | — | — |
-| `telemetry.harnesses` | ✓ | — | ✓ | ✓ | — | — | — |
-| `telemetry.endpoint` | ✓ | — | ✓ | ✓ | — | — | — |
-| `telemetry.protocol` | ✓ | — | planned | ✓ | — | — | — |
-| `telemetry.temporality` | ✓ | — | — | — | — | — | — |
-| `telemetry.log_tool_details` | ✓ | — | — | — | — | — | — |
-| `telemetry.log_tool_content` | ✓ | — | planned | planned | — | — | — |
-| `telemetry.service_namespace` | ✓ | — | — | — | — | — | — |
-| `telemetry.attributes` | ✓ | — | — | ✓ | — | — | — |
-| `telemetry.services` | ✓ | — | — | — | — | — | — |
-| `lsp.enabled` | ✓ | ✓ | ✓ | — | ✓ | — | — |
-| `lsp.servers` | ✓ | ✓ | ✓ | — | ✓ | — | — |
-| `lsp.servers.*.filetypes` | — | — | — | — | — | — | — |
-| `lsp.servers.*.format` | — | — | — | — | — | — | — |
-| `plugins.registry` | ✓ | ✓ | ✓ | planned | — | ✓ | — |
-| `plugins.enabled` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — |
-| `plugins.disabled` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — |
-| `mcp.servers` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `mcp.servers.*.oauth.callback_port` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
-| `mcp.servers.*.oauth.public_client` | — | ✓ | ✓ | — | — | — | — |
-| `mcp.workspaces` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `mcp.workspaces.*.expand_env` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
-| `harness.claude.settings` | ✓ |  |  |  |  |  |  |
-| `harness.copilot.settings` |  | ✓ |  |  |  |  |  |
-| `harness.vscode.settings` |  |  | ✓ |  |  |  |  |
-| `harness.codex.settings` |  |  |  | ✓ |  |  |  |
-| `harness.opencode.settings` |  |  |  |  | ✓ |  |  |
-| `harness.pi.settings` |  |  |  |  |  | ✓ |  |
-| `harness.antigravity.settings` |  |  |  |  |  |  | ✓ |
-| `harness.claude.default_mode` | ✓ |  |  |  |  |  |  |
-| `harness.claude.skip_auto_permission_prompt` | ✓ |  |  |  |  |  |  |
-| `harness.claude.cleanup_period_days` | ✓ |  |  |  |  |  |  |
-| `harness.claude.disable_claude_ai_connectors` | ✓ |  |  |  |  |  |  |
-| `harness.claude.allow` | ✓ |  |  |  |  |  |  |
-| `harness.codex.model` |  |  |  | ✓ |  |  |  |
-| `harness.codex.model_reasoning_effort` |  |  |  | ✓ |  |  |  |
-| `harness.codex.approval_policy` |  |  |  | ✓ |  |  |  |
-| `harness.codex.sandbox_mode` |  |  |  | ✓ |  |  |  |
-| `harness.pi.default_provider` |  |  |  |  |  | ✓ |  |
-| `harness.pi.default_model` |  |  |  |  |  | ✓ |  |
-| `harness.pi.default_thinking_level` |  |  |  |  |  | ✓ |  |
-| `harness.pi.packages` |  |  |  |  |  | ✓ |  |
-| `harness.antigravity.agent_mode` |  |  |  |  |  |  | ✓ |
-| `harness.antigravity.tool_permission` |  |  |  |  |  |  | ✓ |
-| `harness.antigravity.enable_terminal_sandbox` |  |  |  |  |  |  | ✓ |
-| `harness.antigravity.allow_non_workspace_access` |  |  |  |  |  |  | ✓ |
-| `harness.antigravity.allow` |  |  |  |  |  |  | ✓ |
+| Key | Claude Code | Copilot CLI | VS Code | Codex | opencode | pi | omp | Antigravity |
+| --- | :-: | :-: | :-: | :-: | :-: | :-: | :-: | :-: |
+| `instructions` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `models.default` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `models.tiers` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `models.assign` | — | ✓ | ✓ | — | ✓ | — | ✓ | — |
+| `models.default_effort_level` | ✓ | ✓ | ✓ | ✓ | — | ✓ | ✓ | — |
+| `models.show_thinking_summaries` | ✓ | ✓ | ✓ | planned | — | ✓ | ✓ | — |
+| `autonomy.execution_mode` | ✓ | ✓ | ✓ | ✓ | — | — | ✓ | ✓ |
+| `autonomy.sandbox_mode` | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
+| `autonomy.allow_non_workspace_access` | planned | — | planned | — | ✓ | — | — | ✓ |
+| `autonomy.subagent_depth` | — | ✓ | ✓ | — | ✓ | — | ✓ | — |
+| `autonomy.allow_subagent_invocations` | — | — | ✓ | — | — | — | — | — |
+| `autonomy.ask_timeout` | ✓ | — | — | — | — | — | — | — |
+| `permissions.allow_commands` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.allowed_urls` | ✓ | ✓ | ✓ | — | ✓ | — | — | ✓ |
+| `permissions.allow_command_patterns` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.deny_read` | ✓ | — | — | — | ✓ | — | — | ✓ |
+| `permissions.deny_write` | ✓ | — | — | — | ✓ | — | — | ✓ |
+| `permissions.deny_command_patterns` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.deny_command_exact` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.deny_command_prefixes` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.ask_command_prefixes` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
+| `permissions.allowed_mcp` | ✓ | — | — | — | ✓ | — | — | ✓ |
+| `permissions.reasons` | — | — | — | ✓ | — | — | — | — |
+| `context.auto_compact` | ✓ | — | ✓ | — | ✓ | ✓ | ✓ | — |
+| `context.auto_compact_window` | ✓ | — | — | — | — | planned | ✓ | — |
+| `context.prompt_cache_ttl` | ✓ | — | — | — | — | — | — | — |
+| `context.subagent_prompt_cache_ttl` | ✓ | — | — | — | — | — | — | — |
+| `context.max_turn_tokens` | — | — | — | — | — | — | — | — |
+| `context.max_tokens` | ✓ | — | — | — | — | — | — | — |
+| `ui.theme` | ✓ | planned | ✓ | planned | planned | ✓ | ✓ | ✓ |
+| `ui.tui_mode` | ✓ | — | — | — | — | — | — | — |
+| `ui.view_mode` | ✓ | — | — | — | — | — | — | — |
+| `ui.output_style` | ✓ | — | — | — | — | — | — | — |
+| `ui.show_turn_duration` | ✓ | — | — | — | — | — | — | — |
+| `ui.progress_bar` | ✓ | — | — | — | — | — | — | — |
+| `ui.time_format` | ✓ | — | — | — | — | — | — | — |
+| `notifications.terminal_bell` | ✓ | ✓ | ✓ | ✓ | — | — | — | ✓ |
+| `voice.enabled` | ✓ | ✓ | ✓ | — | — | — | ✓ | — |
+| `voice.mode` | ✓ | — | — | — | — | — | — | — |
+| `voice.auto_submit` | ✓ | — | — | — | — | — | planned | — |
+| `voice.language` | ✓ | — | ✓ | — | — | — | ✓ | — |
+| `telemetry.enabled` | ✓ | — | ✓ | ✓ | — | — | ✓ | — |
+| `telemetry.harnesses` | ✓ | — | ✓ | ✓ | — | — | ✓ | — |
+| `telemetry.endpoint` | ✓ | — | ✓ | ✓ | — | — | — | — |
+| `telemetry.protocol` | ✓ | — | planned | ✓ | — | — | — | — |
+| `telemetry.temporality` | ✓ | — | — | — | — | — | — | — |
+| `telemetry.log_tool_details` | ✓ | — | — | — | — | — | — | — |
+| `telemetry.log_tool_content` | ✓ | — | planned | planned | — | — | — | — |
+| `telemetry.service_namespace` | ✓ | — | — | — | — | — | — | — |
+| `telemetry.attributes` | ✓ | — | — | ✓ | — | — | — | — |
+| `telemetry.services` | ✓ | — | — | — | — | — | — | — |
+| `lsp.enabled` | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — |
+| `lsp.servers` | ✓ | ✓ | ✓ | — | ✓ | — | ✓ | — |
+| `lsp.servers.*.filetypes` | — | — | — | — | — | — | ✓ | — |
+| `lsp.servers.*.format` | — | — | — | — | — | — | ✓ | — |
+| `plugins.registry` | ✓ | ✓ | ✓ | planned | — | ✓ | — | — |
+| `plugins.enabled` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | — |
+| `plugins.disabled` | ✓ | ✓ | ✓ | ✓ | — | ✓ | — | — |
+| `mcp.servers` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `mcp.servers.*.oauth.callback_port` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | — |
+| `mcp.servers.*.oauth.public_client` | — | ✓ | ✓ | — | — | — | — | — |
+| `mcp.workspaces` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `mcp.workspaces.*.expand_env` | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ | ✓ |
+| `harness.claude.settings` | ✓ |  |  |  |  |  |  |  |
+| `harness.copilot.settings` |  | ✓ |  |  |  |  |  |  |
+| `harness.vscode.settings` |  |  | ✓ |  |  |  |  |  |
+| `harness.codex.settings` |  |  |  | ✓ |  |  |  |  |
+| `harness.opencode.settings` |  |  |  |  | ✓ |  |  |  |
+| `harness.pi.settings` |  |  |  |  |  | ✓ |  |  |
+| `harness.omp.settings` |  |  |  |  |  |  | ✓ |  |
+| `harness.antigravity.settings` |  |  |  |  |  |  |  | ✓ |
+| `harness.claude.default_mode` | ✓ |  |  |  |  |  |  |  |
+| `harness.claude.skip_auto_permission_prompt` | ✓ |  |  |  |  |  |  |  |
+| `harness.claude.cleanup_period_days` | ✓ |  |  |  |  |  |  |  |
+| `harness.claude.disable_claude_ai_connectors` | ✓ |  |  |  |  |  |  |  |
+| `harness.claude.allow` | ✓ |  |  |  |  |  |  |  |
+| `harness.codex.model` |  |  |  | ✓ |  |  |  |  |
+| `harness.codex.model_reasoning_effort` |  |  |  | ✓ |  |  |  |  |
+| `harness.codex.approval_policy` |  |  |  | ✓ |  |  |  |  |
+| `harness.codex.sandbox_mode` |  |  |  | ✓ |  |  |  |  |
+| `harness.pi.default_provider` |  |  |  |  |  | ✓ |  |  |
+| `harness.pi.default_model` |  |  |  |  |  | ✓ |  |  |
+| `harness.pi.default_thinking_level` |  |  |  |  |  | ✓ |  |  |
+| `harness.pi.packages` |  |  |  |  |  | ✓ |  |  |
+| `harness.omp.default_model` |  |  |  |  |  |  | ✓ |  |
+| `harness.omp.default_thinking_level` |  |  |  |  |  |  | ✓ |  |
+| `harness.omp.extensions` |  |  |  |  |  |  | ✓ |  |
+| `harness.antigravity.agent_mode` |  |  |  |  |  |  |  | ✓ |
+| `harness.antigravity.tool_permission` |  |  |  |  |  |  |  | ✓ |
+| `harness.antigravity.enable_terminal_sandbox` |  |  |  |  |  |  |  | ✓ |
+| `harness.antigravity.allow_non_workspace_access` |  |  |  |  |  |  |  | ✓ |
+| `harness.antigravity.allow` |  |  |  |  |  |  |  | ✓ |
 
 ## Internal keys
 
@@ -122,6 +126,7 @@ These keys steer agents itself and are never written to a harness:
 - `harness.codex.instructions`: Instruction layers composed for this harness.
 - `harness.opencode.instructions`: Instruction layers composed for this harness.
 - `harness.pi.instructions`: Instruction layers composed for this harness.
+- `harness.omp.instructions`: Instruction layers composed for this harness.
 - `harness.antigravity.instructions`: Instruction layers composed for this harness.
 
 ## Per harness
@@ -428,6 +433,7 @@ Documentation checked in 2026-11: https://opencode.ai/docs/config
 - `permissions.deny_command_exact`: `~/.config/opencode/opencode.jsonc: policies`
 - `permissions.deny_command_prefixes`: `~/.config/opencode/opencode.jsonc: policies`
 - `permissions.ask_command_prefixes`: `~/.config/opencode/opencode.jsonc: permissions`
+- `permissions.allowed_mcp`: `~/.config/opencode/opencode.jsonc: permissions`
 - `context.auto_compact`: `~/.config/opencode/opencode.jsonc: compaction`
 - `lsp.enabled`: `~/.config/opencode/opencode.jsonc: lsp`
 - `lsp.servers`: `~/.config/opencode/opencode.jsonc: lsp`
@@ -439,7 +445,6 @@ Documentation checked in 2026-11: https://opencode.ai/docs/config
 
 **Planned**
 
-- `permissions.allowed_mcp`: ambiguous: permissions rules name an MCP tool by action <server>_<tool> (wildcards allowed), but allowed_mcp does not say whether an entry is a server or a tool, nor how a tool is spelled; options: treat each entry as a server and write <server>_*, or define a tool syntax first (https://opencode.ai/docs/permissions)
 - `ui.theme`: ambiguous: opencode 2 keeps the theme in cli.json as theme.name (a theme such as catppuccin) plus theme.mode (system, dark or light); the shared value is a free string that is a mode for Claude Code and a theme name for VS Code, and agents writes no cli.json; options: write it as theme.name, write dark or light as theme.mode and anything else as theme.name (https://opencode.ai/docs/themes)
 
 **Not supported**
@@ -529,6 +534,75 @@ Documentation checked in 2026-11: https://github.com/badlogic/pi-mono, coding-ag
 - no public client flag in the documented MCP server fields: `mcp.servers.*.oauth.public_client`
 - no settings-level per-agent model; the plugin's own model applies: `models.assign`
 
+### omp
+
+Documentation checked in 2026-11: https://github.com/can1357/oh-my-pi, coding-agent documentation
+
+**Rendered**
+
+- `instructions`: `~/.omp/agent/AGENTS.md`
+- `models.default`: `~/.omp/agent/config.yml: modelRoles`, `~/.omp/agent/config.yml: defaultThinkingLevel`
+- `models.tiers`: `~/.omp/agent/config.yml: modelRoles`, `~/.omp/agent/config.yml: defaultThinkingLevel`
+- `models.assign`: `~/.omp/agent/config.yml: task`
+- `models.default_effort_level`: `~/.omp/agent/config.yml: defaultThinkingLevel`
+- `models.show_thinking_summaries`: `~/.omp/agent/config.yml: hideThinkingBlock`
+- `autonomy.execution_mode`: `~/.omp/agent/config.yml: tools` (https://raw.githubusercontent.com/can1357/oh-my-pi/main/docs/approval-mode.md (fetched 2026-11-28): ask = always-ask, auto = write, full = yolo)
+- `autonomy.subagent_depth`: `~/.omp/agent/config.yml: task`
+- `permissions.allow_commands`: `~/.omp/agent/config.yml: bash`
+- `permissions.allow_command_patterns`: `~/.omp/agent/config.yml: bash`
+- `permissions.deny_command_patterns`: `~/.omp/agent/config.yml: bash`
+- `permissions.deny_command_exact`: `~/.omp/agent/config.yml: bash`
+- `permissions.deny_command_prefixes`: `~/.omp/agent/config.yml: bash`
+- `permissions.ask_command_prefixes`: `~/.omp/agent/config.yml: bash`
+- `context.auto_compact`: `~/.omp/agent/config.yml: compaction`
+- `context.auto_compact_window`: `~/.omp/agent/config.yml: compaction`
+- `ui.theme`: `~/.omp/agent/config.yml: theme`
+- `voice.enabled`: `~/.omp/agent/config.yml: stt`
+- `voice.language`: `~/.omp/agent/config.yml: stt`
+- `telemetry.enabled`: `~/.omp/agent/config.yml: telemetry`
+- `telemetry.harnesses`: `~/.omp/agent/config.yml: telemetry`
+- `lsp.enabled`: `~/.omp/agent/config.yml: lsp`, `~/.omp/agent/lsp.json: servers`
+- `lsp.servers`: `~/.omp/agent/lsp.json: servers`
+- `lsp.servers.*.filetypes`: `~/.omp/agent/lsp.json: servers`
+- `lsp.servers.*.format`: `~/.omp/agent/config.yml: lsp`, `~/.omp/agent/lsp.json: servers`
+- `mcp.servers`: `~/.omp/agent/mcp.json: mcpServers`
+- `mcp.servers.*.oauth.callback_port`: `~/.omp/agent/mcp.json: mcpServers`
+- `mcp.workspaces`: `<workspace>/.omp/mcp.json: mcpServers`
+- `mcp.workspaces.*.expand_env`: `<workspace>/.omp/mcp.json: mcpServers`
+- `harness.omp.settings`: `~/.omp/agent/config.yml: (any key)`
+- `harness.omp.default_model`: `~/.omp/agent/config.yml: modelRoles`
+- `harness.omp.default_thinking_level`: `~/.omp/agent/config.yml: defaultThinkingLevel`
+- `harness.omp.extensions`: `~/.omp/agent/config.yml: extensions`
+
+**Planned**
+
+- `voice.auto_submit`: ambiguous: stt.submitTrigger takes an enum (never, release, sentence, keyword) rather than a boolean
+
+**Not supported**
+
+- OTLP endpoint and resource attributes are read from OTEL_* environment variables rather than config.yml: `telemetry.endpoint`, `telemetry.protocol`, `telemetry.temporality`, `telemetry.log_tool_details`, `telemetry.log_tool_content`, `telemetry.service_namespace`, `telemetry.attributes`, `telemetry.services`
+- marketplaces and installed plugins live in ~/.omp/marketplaces.json and ~/.omp/plugins/installed_plugins.json, managed by omp plugin (which agents plugins runs) rather than config.yml: `plugins.registry`, `plugins.enabled`, `plugins.disabled`
+- no documented URL allow list: `permissions.allowed_urls`
+- no documented path deny rules: `permissions.deny_read`, `permissions.deny_write`
+- no documented per-rule message: `permissions.reasons`
+- no documented per-turn token limit: `context.max_turn_tokens`
+- no documented prompt cache lifetime setting: `context.prompt_cache_ttl`, `context.subagent_prompt_cache_ttl`
+- no documented response token limit: `context.max_tokens`
+- no documented setting for Output style.: `ui.output_style`
+- no documented setting for Show a terminal progress bar.: `ui.progress_bar`
+- no documented setting for Show how long each turn took.: `ui.show_turn_duration`
+- no documented setting for Terminal UI mode.: `ui.tui_mode`
+- no documented setting for Time format.: `ui.time_format`
+- no documented setting for Transcript view mode.: `ui.view_mode`
+- no documented setting for access outside the workspace: `autonomy.allow_non_workspace_access`
+- no documented subagent invocation setting: `autonomy.allow_subagent_invocations`
+- no documented terminal bell setting: `notifications.terminal_bell`
+- no documented timeout for questions: `autonomy.ask_timeout`
+- no documented voice input setting: `voice.mode`
+- no public client flag in the documented MCP server fields: `mcp.servers.*.oauth.public_client`
+- no sandbox setting: `autonomy.sandbox_mode`
+- tools.approval keys MCP tools by exact registered tool name with no server-level wildcard: `permissions.allowed_mcp`
+
 ### Antigravity
 
 Documentation checked in 2026-11: Antigravity CLI settings documentation
@@ -597,11 +671,11 @@ The harness supports the setting natively and agents does not write it yet. `age
 - `models.show_thinking_summaries` on Codex: ambiguous: a boolean maps to model_reasoning_summary (auto, concise, detailed, none) or hide_agent_reasoning (boolean); true cannot pick between auto and detailed, and false is the default
 - `autonomy.allow_non_workspace_access` on Claude Code: ambiguous: permissions.additionalDirectories takes a directory list but the shared value is a boolean; the options are a new list key or no mapping
 - `autonomy.allow_non_workspace_access` on VS Code: github.copilot.chat.additionalReadAccessFolders (ambiguous: it takes a folder list, not a boolean)
-- `permissions.allowed_mcp` on opencode: ambiguous: permissions rules name an MCP tool by action <server>_<tool> (wildcards allowed), but allowed_mcp does not say whether an entry is a server or a tool, nor how a tool is spelled; options: treat each entry as a server and write <server>_*, or define a tool syntax first (https://opencode.ai/docs/permissions)
 - `context.auto_compact_window` on pi: compaction.reserveTokens (ambiguous: it reserves tokens instead of setting a trigger size)
 - `ui.theme` on Copilot CLI: theme (ambiguous: the CLI accepts only default, github, dim, high-contrast or colorblind, while ui.theme is a free name that VS Code reads as a colour theme)
 - `ui.theme` on Codex: ambiguous: tui.theme is a syntax-highlighting theme in kebab-case, not a colour theme, so a shared name such as dark would be an invalid Codex value
 - `ui.theme` on opencode: ambiguous: opencode 2 keeps the theme in cli.json as theme.name (a theme such as catppuccin) plus theme.mode (system, dark or light); the shared value is a free string that is a mode for Claude Code and a theme name for VS Code, and agents writes no cli.json; options: write it as theme.name, write dark or light as theme.mode and anything else as theme.name (https://opencode.ai/docs/themes)
+- `voice.auto_submit` on omp: ambiguous: stt.submitTrigger takes an enum (never, release, sentence, keyword) rather than a boolean
 - `telemetry.protocol` on VS Code: github.copilot.chat.otel.exporterType (ambiguous: it takes otlp-http, otlp-grpc, console or file, while telemetry.protocol is a free name)
 - `telemetry.log_tool_content` on VS Code: github.copilot.chat.otel.captureContent (ambiguous: it captures full prompt and response content, not only tool call content)
 - `telemetry.log_tool_content` on Codex: ambiguous: otel.tool_result.max_bytes limits the logged tool result in bytes and there is no boolean; the options are to map true to the default limit or to leave it unsupported

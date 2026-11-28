@@ -20,6 +20,7 @@ const (
 	SourceFilename     = ".mcp.json"
 	CodexTargetRelPath = ".codex/config.toml"
 	PiTargetRelPath    = ".pi/mcp.json"
+	OMPTargetRelPath   = ".omp/mcp.json"
 	AntigravityRelPath = ".agents/mcp_config.json"
 
 	// AntigravityRedirectURI is the fixed OAuth redirect URI of Antigravity.

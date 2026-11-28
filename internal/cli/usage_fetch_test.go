@@ -434,8 +434,7 @@ func googleAccount() provider.Account {
 	}
 }
 
-func TestFetchAgyRunsUsageCommand(t *testing.T) {
-	t.Parallel()
+func TestFetchAgyRunsUsageCommand(t *testing.T) { //nolint:paralleltest // executes a freshly written shell script; parallel forks can hit ETXTBSY on Linux
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake")
 	}
@@ -487,8 +486,7 @@ EOF
 	}
 }
 
-func TestFetchAgyFailureIsUnavailable(t *testing.T) {
-	t.Parallel()
+func TestFetchAgyFailureIsUnavailable(t *testing.T) { //nolint:paralleltest // executes a freshly written shell script; parallel forks can hit ETXTBSY on Linux
 	if runtime.GOOS == "windows" {
 		t.Skip("shell script fake")
 	}
@@ -497,7 +495,6 @@ func TestFetchAgyFailureIsUnavailable(t *testing.T) {
 		"garbage":   "echo not json\n",
 	} {
 		t.Run(name, func(t *testing.T) {
-			t.Parallel()
 			script := writeScript(t, t.TempDir(), body)
 			f := testFetcher(t, nil)
 			f.agyPath = func() (string, error) { return script, nil }

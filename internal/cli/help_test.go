@@ -26,7 +26,7 @@ func helpDeps(out, err *bytes.Buffer) Deps {
 
 func TestHelpNodes(t *testing.T) {
 	t.Parallel()
-	paths := []string{"", "init", "check", "config", "config show", "schema", "features", "render", "apply", "prompt", "prompt edit", "prompt show", "prompt matrix", "prompt check", "mcp", "mcp sync", "mcp add", "models", "models tiers", "models sync", "plugins", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help"}
+	paths := []string{"", "check", "render", "apply", "config", "config show", "config init", "config schema", "config features", "prompt", "prompt edit", "prompt show", "prompt matrix", "prompt check", "mcp", "mcp sync", "mcp add", "models", "models tiers", "models sync", "plugins", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help"}
 	for _, path := range paths {
 		for _, spelling := range []string{"-h", "--help", "explicit"} {
 			t.Run(path+"/"+spelling, func(t *testing.T) {
@@ -106,6 +106,7 @@ func TestHelpLocalErrors(t *testing.T) {
 	tests := []struct{ args, local, absent string }{
 		{"bogus", "agents", "EXAMPLES"},
 		{"help mcp bogus", "agents mcp", "agents doctor"},
+		{"config bogus", "agents config", "agents doctor"},
 		{"mcp", "agents mcp", "OPTIONS"},
 		{"mcp bogus", "agents mcp", "agents doctor"},
 		{"models bogus", "agents models", "agents doctor"},
@@ -113,7 +114,7 @@ func TestHelpLocalErrors(t *testing.T) {
 		{"render -target output", "agents render", "agents doctor"},
 		{"mcp add -bogus", "agents mcp add", "agents doctor"},
 		{"plugins update -bogus", "agents plugins update", "agents doctor"},
-		{"init -bogus", "agents init", "agents doctor"},
+		{"config init -bogus", "agents config init", "agents doctor"},
 		{"check -file", "agents check", "agents doctor"},
 		{"version -bogus", "agents version", "agents doctor"},
 	}
@@ -134,7 +135,7 @@ func TestHelpLocalErrors(t *testing.T) {
 
 func TestHelpGroupAliases(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"mcp", "models", "plugins"} {
+	for _, path := range []string{"config", "mcp", "models", "plugins"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
 			assertLocalHelp(t, path, []string{path, "help"})
@@ -225,7 +226,7 @@ func TestHelpRootScope(t *testing.T) {
 			names = append(names, fields[0])
 		}
 	}
-	want := "init check config schema features render apply prompt mcp models plugins usage doctor version help"
+	want := "check render apply config prompt mcp models plugins usage doctor version help"
 	if got := strings.Join(names, " "); got != want {
 		t.Errorf("command list=%q, want %q", got, want)
 	}
@@ -236,7 +237,7 @@ func TestHelpRootScope(t *testing.T) {
 
 func TestHelpLeafErrors(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"init", "check", "render", "prompt", "mcp sync", "mcp add", "models sync", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help"} {
+	for _, path := range []string{"config show", "config init", "config schema", "config features", "check", "render", "prompt", "mcp sync", "mcp add", "models sync", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
 			var out, err bytes.Buffer
@@ -268,11 +269,11 @@ func TestHelpPluginAliases(t *testing.T) {
 
 func TestHelpBareGroupsStillExecute(t *testing.T) {
 	t.Parallel()
-	// models has no catalog without a config (1 with an error); plugins lists none (0).
+	// config shows defaults (0); models has no catalog without a config (1 with an error); plugins lists none (0).
 	for _, tt := range []struct {
 		command string
 		code    int
-	}{{"models", 1}, {"plugins", 0}} {
+	}{{"config", 0}, {"models", 1}, {"plugins", 0}} {
 		t.Run(tt.command, func(t *testing.T) {
 			t.Parallel()
 			var out, err bytes.Buffer
@@ -310,7 +311,7 @@ func TestHelpBeforeWrites(t *testing.T) {
 		env  func(dir string) map[string]string
 	}{
 		{
-			"init", func(string) []string { return []string{"init", "-force", "--help"} },
+			"config init", func(string) []string { return []string{"config", "init", "-force", "--help"} },
 			func(dir string) map[string]string { return map[string]string{"XDG_CONFIG_HOME": dir} },
 		},
 		{

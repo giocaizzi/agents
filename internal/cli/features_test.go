@@ -15,7 +15,7 @@ import (
 func TestFeatures_TextShowsTheMatrix(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("features"); code != 0 {
+	if code := e.run("config", "features"); code != 0 {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
 	out := e.out.String()
@@ -32,7 +32,7 @@ func TestFeatures_TextShowsTheMatrix(t *testing.T) {
 func TestFeatures_HarnessesLimitTheColumns(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("features", "-harnesses", "codex,claude"); code != 0 {
+	if code := e.run("config", "features", "-harnesses", "codex,claude"); code != 0 {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
 	header := strings.Fields(strings.SplitN(e.out.String(), "\n", 2)[0])
@@ -43,7 +43,7 @@ func TestFeatures_HarnessesLimitTheColumns(t *testing.T) {
 		t.Errorf("harness keys are not limited to the shown harnesses:\n%s", e.out)
 	}
 
-	if code := e.run("features", "-harnesses", "emacs"); code != 2 || !strings.Contains(e.errOut.String(), `unknown harness "emacs"`) {
+	if code := e.run("config", "features", "-harnesses", "emacs"); code != 2 || !strings.Contains(e.errOut.String(), `unknown harness "emacs"`) {
 		t.Errorf("exit = %d, err = %s", code, e.errOut)
 	}
 }
@@ -51,7 +51,7 @@ func TestFeatures_HarnessesLimitTheColumns(t *testing.T) {
 func TestFeatures_JSON(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("features", "-json", "-harnesses", "codex"); code != 0 {
+	if code := e.run("config", "features", "-json", "-harnesses", "codex"); code != 0 {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
 	var got struct {

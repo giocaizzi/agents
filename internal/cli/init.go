@@ -45,7 +45,7 @@ harnesses = %s
 `
 
 func (d Deps) runInit(_ context.Context, args []string) int {
-	flags := d.newFlags("init")
+	flags := d.newFlags(commandConfig + " " + commandInit)
 	cf := addConfigFlags(flags)
 	force := flags.Bool("force", false, "overwrite an existing config file")
 	printOnly := flags.Bool("print", false, "write the starter file to stdout and touch nothing")

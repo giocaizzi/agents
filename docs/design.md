@@ -21,11 +21,11 @@ The dotfiles call plain `agents apply` after package installs. Nothing else coup
 ### One typed config, written by one engine
 
 - One TOML file, `$XDG_CONFIG_HOME/agents/config.toml`, with a JSON Schema, strict decoding and the layering described in [config.md](config.md). Every harness reads the same model; per-harness differences live in `harness.<name>` and in the renderers.
-- Every native file is a target of the apply engine (`internal/apply`). The engine merges only the keys `agents` manages into the live file and keeps comments and key order in JSON, JSONC and TOML; it does not rewrite an unchanged file, refuses symlinked targets, writes atomically with a compare-and-swap against concurrent edits, and supports a dry run. A file an application also writes (settings, MCP lists) therefore keeps everything `agents` does not own.
+- Every native file is a target of the apply engine (`internal/apply`). The engine merges only the keys `agents` manages into the live file and keeps comments and key order in JSON, JSONC, TOML and YAML; it does not rewrite an unchanged file, refuses symlinked targets, writes atomically with a compare-and-swap against concurrent edits, and supports a dry run. A file an application also writes (settings, MCP lists) therefore keeps everything `agents` does not own.
 
 ### Feature registry: one table for support
 
-Which harness supports which key, where `agents` writes it and why it does not is one table, `internal/feature/table.go`. The schema descriptions, `agents check`, `agents features` and the generated [features.md](features.md) all read it. Tests make it the only list: completeness (every config key has a row and every row a key), coverage (every managed key a renderer writes is declared by a rendered cell of that harness) and drift (features.md and the schema are regenerated, never edited). Adding a key is a model field, a table row, a renderer and a regenerate; forgetting any one fails a test.
+Which harness supports which key, where `agents` writes it and why it does not is one table, `internal/feature/table.go`. The schema descriptions, `agents check`, `agents config features` and the generated [features.md](features.md) all read it. Tests make it the only list: completeness (every config key has a row and every row a key), coverage (every managed key a renderer writes is declared by a rendered cell of that harness) and drift (features.md and the schema are regenerated, never edited). Adding a key is a model field, a table row, a renderer and a regenerate; forgetting any one fails a test.
 
 ### Manifest-only deletion
 
@@ -49,7 +49,7 @@ Workspace MCP files are written inside repositories and usually committed, so th
 
 ## Consequences
 
-- Any machine works with `agents init`, an editor and `agents apply`; another tool may only render machine facts into the config and call `agents apply`.
+- Any machine works with `agents config init`, an editor and `agents apply`; another tool may only render machine facts into the config and call `agents apply`.
 - A new harness or key is a typed field, a feature row and a renderer; there is no second list to update in another repository.
 - Secrets never enter the config: `${VAR}` references expand at apply time and an unset one skips the entry with a warning. OAuth client secrets live only in the harness's keyring.
 - The dotfiles repository can stay public: it carries machine facts, while the private instruction layer is deployed encrypted and read by `agents` as plain files.

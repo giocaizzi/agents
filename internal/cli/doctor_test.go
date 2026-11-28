@@ -277,8 +277,8 @@ func checkNoEmail(t *testing.T, got string) {
 
 func TestOrderHarnesses(t *testing.T) {
 	t.Parallel()
-	got := orderHarnesses([]string{"zed", "pi", "opencode", "acme", "antigravity", "codex", "copilot", "claude"})
-	want := []string{"claude", "copilot", "codex", "antigravity", "opencode", "pi", "acme", "zed"}
+	got := orderHarnesses([]string{"zed", "omp", "pi", "opencode", "acme", "antigravity", "codex", "copilot", "claude"})
+	want := []string{"claude", "copilot", "codex", "antigravity", "opencode", "pi", "omp", "acme", "zed"}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("orderHarnesses (-want +got):\n%s", diff)
 	}

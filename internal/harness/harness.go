@@ -85,6 +85,7 @@ var renderers = map[config.Harness]renderer{
 	config.Codex:       renderCodex,
 	config.OpenCode:    renderOpenCode,
 	config.Pi:          renderPi,
+	config.OMP:         renderOMP,
 	config.Antigravity: renderAntigravity,
 }
 

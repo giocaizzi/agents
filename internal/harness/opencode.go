@@ -3,6 +3,7 @@ package harness
 import (
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/giocaizzi/agents/internal/apply"
 	"github.com/giocaizzi/agents/internal/config"
@@ -24,8 +25,8 @@ func renderOpenCode(c *config.Config, b *builder) error {
 		out := map[string]any{}
 		for _, s := range lsp {
 			out[s.Name] = map[string]any{
-				"command":    toAnySlice(s.Command),
-				"extensions": toAnySlice(slices.Sorted(maps.Keys(s.Extensions))),
+				copilotKeyCommand: toAnySlice(s.Command),
+				"extensions":      toAnySlice(slices.Sorted(maps.Keys(s.Extensions))),
 			}
 		}
 		cfg["lsp"] = out
@@ -84,7 +85,7 @@ func openCodeServers(in map[string]config.MCPServer) map[string]any {
 			}
 		case s.Command != "":
 			e["type"] = "local"
-			e["command"] = toAnySlice(append([]string{s.Command}, s.Args...))
+			e[copilotKeyCommand] = toAnySlice(append([]string{s.Command}, s.Args...))
 			if len(s.Env) > 0 {
 				e["environment"] = anyMap(s.Env)
 			}
@@ -123,6 +124,9 @@ func openCodeRules(c *config.Config) (permissions, policies []any) {
 	for _, u := range p.AllowedURLs {
 		permissions = append(permissions, rule("webfetch", "allow", u))
 	}
+	for _, m := range p.AllowedMCP {
+		permissions = append(permissions, rule(openCodeMCPAction(m), "allow", "*"))
+	}
 	for _, pre := range p.AskCommandPrefixes {
 		permissions = append(permissions, rule("shell", "ask", pre), rule("shell", "ask", pre+" *"))
 	}
@@ -139,6 +143,15 @@ func openCodeRules(c *config.Config) (permissions, policies []any) {
 		deny("shell", pre, pre+" *")
 	}
 	return permissions, policies
+}
+
+// openCodeMCPAction translates an allowed_mcp entry ("server" or
+// "server/tool") to opencode's MCP tool pattern ("server_*" or "server_tool").
+func openCodeMCPAction(entry string) string {
+	if server, tool, ok := strings.Cut(entry, "/"); ok {
+		return server + "_" + tool
+	}
+	return entry + "_*"
 }
 
 // openCodeAgentModels maps each assigned agent's opencode name to its tier's

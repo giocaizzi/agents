@@ -19,6 +19,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	cf := addConfigFlags(fs)
 	live := fs.Bool("live", false, "also report native files that differ from what apply would write")
 	asJSON := fs.Bool("json", false, "print JSON")
+	verbose := fs.Bool("v", false, "explain why a harness ignores a key (always on with -json)")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -31,7 +32,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	findings := d.validate(r)
 	findings = append(findings, d.pluginFindings(ctx, r)...)
 	findings = append(findings, d.modelFindings(r)...)
-	findings = append(findings, d.featureFindings(r)...)
+	findings = append(findings, d.featureFindings(r, *verbose || *asJSON)...)
 	plan, err := d.renderPlan(r)
 	if err != nil {
 		findings = append(findings, finding.New("render", "%v", err))

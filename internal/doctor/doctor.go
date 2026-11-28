@@ -117,7 +117,7 @@ func Loud(fs []Finding) bool {
 
 // harnessOrder is the display order of the harnesses.
 func harnessOrder() []string {
-	return []string{hClaude, hCopilot, hCodex, hAntigravity, hOpenCode, hPi}
+	return []string{hClaude, hCopilot, hCodex, hAntigravity, hOpenCode, hPi, hOMP}
 }
 
 // Harness names.
@@ -128,6 +128,7 @@ const (
 	hAntigravity = "antigravity"
 	hOpenCode    = "opencode"
 	hPi          = "pi"
+	hOMP         = "omp"
 )
 
 // Settings lists the models the config's tiers give the given harnesses, in

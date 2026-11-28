@@ -10,11 +10,12 @@ const (
 	JSON Format = iota
 	JSONC
 	TOML
+	YAML
 	Text
 )
 
 // formats lists every Format in the order of its manifest name.
-func formats() []Format { return []Format{JSON, JSONC, TOML, Text} }
+func formats() []Format { return []Format{JSON, JSONC, TOML, YAML, Text} }
 
 func formatName(f Format) string {
 	switch f {
@@ -24,6 +25,8 @@ func formatName(f Format) string {
 		return "jsonc"
 	case TOML:
 		return "toml"
+	case YAML:
+		return "yaml"
 	case Text:
 		return "text"
 	}

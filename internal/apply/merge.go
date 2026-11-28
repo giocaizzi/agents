@@ -126,9 +126,12 @@ func renderOrPatch(f Format, liveText string, live, merged *Object) (string, err
 	}
 	var out string
 	var err error
-	if f == TOML {
+	switch f {
+	case TOML:
 		out, err = patchTOML(liveText, live, merged)
-	} else {
+	case YAML:
+		out, err = patchYAML(liveText, live, merged)
+	case JSON, JSONC, Text:
 		out, err = patchJSON(liveText, live, merged)
 	}
 	if err != nil {
@@ -171,6 +174,8 @@ func parseLive(f Format, text string) (*Object, error) {
 			return nil, err
 		}
 		doc = d
+	case YAML:
+		return parseYAML(text)
 	case Text:
 		return nil, errors.New("text files have no document")
 	}
@@ -182,12 +187,16 @@ func parseLive(f Format, text string) (*Object, error) {
 }
 
 func render(f Format, doc *Object) (string, error) {
-	if f == TOML {
+	switch f {
+	case TOML:
 		out, err := toml.Marshal(toNative(doc))
 		if err != nil {
 			return "", fmt.Errorf("encode toml: %w", err)
 		}
 		return string(out), nil
+	case YAML:
+		return encodeYAML(doc)
+	case JSON, JSONC, Text:
 	}
 	out, err := encodeJSON(doc)
 	if err != nil {

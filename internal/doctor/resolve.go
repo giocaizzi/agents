@@ -61,7 +61,7 @@ func servable(c catalog.Catalog, h string) []string {
 		return []string{"google"}
 	case hCopilot:
 		return CopilotProviders()
-	case hOpenCode, hPi:
+	case hOpenCode, hPi, hOMP:
 		return c.Providers
 	}
 	return nil
@@ -102,7 +102,7 @@ func available(c catalog.Catalog, h string, accts []usage.Snapshot) []string {
 		if hasAccount(accts, copilotBilling) {
 			return CopilotProviders()
 		}
-	case hOpenCode, hPi:
+	case hOpenCode, hPi, hOMP:
 		var out []string
 		for _, s := range accts {
 			if slices.Contains(c.Providers, s.Provider) && !slices.Contains(out, s.Provider) {
@@ -129,7 +129,7 @@ func serving(h, p string, accts []usage.Snapshot) []usage.Snapshot {
 	switch h {
 	case hCopilot:
 		return pick(copilotBilling)
-	case hOpenCode, hPi:
+	case hOpenCode, hPi, hOMP:
 		if own := pick(p); len(own) > 0 || !slices.Contains(CopilotProviders(), p) {
 			return own
 		}

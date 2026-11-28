@@ -67,7 +67,7 @@ func TestInit_CreatesTheStarterAndDetectsHarnesses(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(e.home, ".claude"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if code := e.run("init"); code != 0 {
+	if code := e.run("config", "init"); code != 0 {
 		t.Fatalf("exit = %d, stderr = %s", code, e.errOut)
 	}
 	data, err := os.ReadFile(e.userConfig())
@@ -97,19 +97,19 @@ func TestInit_CreatesTheStarterAndDetectsHarnesses(t *testing.T) {
 func TestInit_IsIdempotentAndForceOverwrites(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("init"); code != 0 {
+	if code := e.run("config", "init"); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
 	if err := os.WriteFile(e.userConfig(), []byte("schema_version = 1\n# mine\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if code := e.run("init"); code != 0 || !strings.Contains(e.out.String(), "already exists") {
+	if code := e.run("config", "init"); code != 0 || !strings.Contains(e.out.String(), "already exists") {
 		t.Fatalf("second init: exit = %d, out = %q", code, e.out)
 	}
 	if got, _ := os.ReadFile(e.userConfig()); !strings.Contains(string(got), "# mine") {
 		t.Errorf("existing file was changed:\n%s", got)
 	}
-	if code := e.run("init", "-force"); code != 0 {
+	if code := e.run("config", "init", "-force"); code != 0 {
 		t.Fatalf("init -force exit = %d, stderr = %s", code, e.errOut)
 	}
 	if got, _ := os.ReadFile(e.userConfig()); strings.Contains(string(got), "# mine") {
@@ -120,7 +120,7 @@ func TestInit_IsIdempotentAndForceOverwrites(t *testing.T) {
 func TestInit_PrintTouchesNothing(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("init", "-print"); code != 0 {
+	if code := e.run("config", "init", "-print"); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
 	if !strings.HasPrefix(e.out.String(), "#:schema "+config.SchemaID+"\n") {

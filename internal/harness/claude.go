@@ -411,7 +411,7 @@ func claudeLSPConfig(servers []LSPServer) map[string]any {
 			claimed[e] = true
 		}
 		out[s.Name] = map[string]any{
-			"command":             s.Command[0],
+			copilotKeyCommand:     s.Command[0],
 			keyArgs:               append([]string{}, s.Command[1:]...),
 			"extensionToLanguage": ext,
 		}
@@ -435,7 +435,7 @@ func claudeMCPServers(in map[string]config.MCPServer) map[string]any {
 			}
 		} else {
 			m["type"] = "stdio"
-			m["command"] = s.Command
+			m[copilotKeyCommand] = s.Command
 			m[keyArgs] = append([]string{}, s.Args...)
 			m["env"] = s.Env
 		}

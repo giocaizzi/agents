@@ -16,6 +16,7 @@ const (
 	commandApply    = "apply"
 	commandCheck    = "check"
 	commandConfig   = "config"
+	commandInit     = "init"
 	commandSchema   = "schema"
 	commandFeatures = "features"
 	commandShow     = "show"
@@ -40,15 +41,15 @@ type helpNode struct {
 
 func helpTree() helpNode {
 	return helpNode{name: "", summary: "Configure every AI coding harness from one config file", children: []helpNode{
-		{name: "init", summary: "Write a starter config.toml", defaults: "Writes the user config.toml with mode 0600 unless it exists; -force overwrites it, -print writes to stdout instead.", env: configHelpEnv, example: "agents init -print"},
 		{name: commandCheck, summary: "Validate the configuration and the native files", defaults: "Validates the resolved config; -file - reads it from stdin; -live also reports native files that differ from what apply would write. Exits 1 on findings.", env: configHelpEnv, example: "agents check -live"},
-		{name: commandConfig, summary: "Inspect the resolved configuration", children: []helpNode{
-			{name: commandShow, summary: "Print the resolved configuration", defaults: "Prints TOML; -json prints JSON; -origin names the layer that set each key.", env: configHelpEnv, example: "agents config show -origin"},
-		}},
-		{name: commandSchema, summary: "Print the JSON Schema of the configuration", defaults: "Writes the schema generated from the running binary to stdout.", example: "agents schema"},
-		{name: commandFeatures, summary: "Show which config keys each harness supports", defaults: "Prints one row per key and one column per harness: written, no native setting, or planned. -harnesses limits the columns; -json prints the table with the evidence behind each cell. Reads no configuration.", example: "agents features -harnesses claude,codex"},
 		{name: commandRender, summary: "Print the native files apply would write", defaults: "Prints each target path and the keys agents manages in it; -harness limits the output to one harness.", env: configHelpEnv, example: "agents render -harness claude"},
 		{name: commandApply, summary: "Write the native files of every selected harness", defaults: "Merges only the keys agents manages into each file and records them in its state; -n prints the diff and writes nothing. Symlinked targets are refused.", env: configHelpEnv, example: "agents apply -n"},
+		{name: commandConfig, summary: "Inspect the configuration, starter file, schema, or feature matrix", defaults: "Without a subcommand, prints the resolved configuration.", children: []helpNode{
+			{name: commandShow, summary: "Print the resolved configuration (default)", defaults: "Prints TOML; -json prints JSON; -origin names the layer that set each key.", env: configHelpEnv, example: "agents config show -origin"},
+			{name: commandInit, summary: "Write a starter config.toml", defaults: "Writes the user config.toml with mode 0600 unless it exists; -force overwrites it, -print writes to stdout instead.", env: configHelpEnv, example: "agents config init -print"},
+			{name: commandSchema, summary: "Print the JSON Schema of the configuration", defaults: "Writes the schema generated from the running binary to stdout.", example: "agents config schema"},
+			{name: commandFeatures, summary: "Show which config keys each harness supports", defaults: "Prints one row per key and one column per harness: written, no native setting, or planned. -harnesses limits the columns; -json prints the table with the evidence behind each cell. Reads no configuration.", example: "agents config features -harnesses claude,codex"},
+		}},
 		{name: commandPrompt, summary: "Edit, show and check instruction layers", children: []helpNode{
 			{name: "edit", summary: "Edit one instruction layer", arguments: "<name>  Layer name.", defaults: "Runs instructions.edit_command ({name} and {file} are replaced), else $EDITOR.", env: configHelpEnv + " EDITOR: fallback editor.", example: "agents prompt edit core"},
 			{name: commandShow, summary: "Print the composed instructions of one cell", defaults: "Uses the selected profile and the first selected harness unless -profile and -harness are set.", env: configHelpEnv, example: "agents prompt show -profile work -harness codex"},

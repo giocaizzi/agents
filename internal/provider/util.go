@@ -25,6 +25,7 @@ const (
 // Harness names used more than once.
 const (
 	harnessClaude      = "claude"
+	harnessOMP         = "omp"
 	harnessOpencode    = "opencode"
 	harnessAntigravity = "antigravity"
 )

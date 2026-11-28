@@ -82,7 +82,7 @@ func TestConfigShow_Origin(t *testing.T) {
 func TestSchema(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("schema"); code != 0 {
+	if code := e.run("config", "schema"); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
 	want, err := config.Schema()
@@ -94,11 +94,21 @@ func TestSchema(t *testing.T) {
 	}
 }
 
-func TestConfigShow_NeedsASubcommand(t *testing.T) {
+func TestConfig_DefaultsToShowAndRejectsUnknown(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	if code := e.run("config"); code != 2 {
-		t.Fatalf("exit = %d, want 2", code)
+	p := e.writeConfig(t, showConfig)
+	if code := e.run("config", "-file", p); code != 0 {
+		t.Fatalf("bare config exit = %d, err = %s", code, e.errOut)
+	}
+	if !strings.Contains(e.out.String(), "# harnesses (configured): claude, codex") {
+		t.Errorf("bare config output:\n%s", e.out)
+	}
+	if code := e.run("config", "bogus"); code != 2 {
+		t.Fatalf("unknown subcommand exit = %d, want 2", code)
+	}
+	if !strings.Contains(e.errOut.String(), `unknown subcommand "bogus"`) {
+		t.Errorf("stderr = %q", e.errOut)
 	}
 }
 
