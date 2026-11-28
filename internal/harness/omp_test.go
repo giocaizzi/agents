@@ -41,7 +41,9 @@ func TestRenderOMPSharedSettings(t *testing.T) {
 		},
 	}
 	c.MCP.Servers = map[string]config.MCPServer{
-		"docs": {URL: "https://docs.example.com/mcp", OAuth: config.OAuth{ClientID: "id", CallbackPort: 8765}},
+		"docs":   {URL: "https://docs.example.com/mcp", OAuth: config.OAuth{ClientID: "id", CallbackPort: 8765}},
+		"legacy": {Type: "sse", URL: "https://legacy.example.com/sse"},
+		"local":  {Command: "example-mcp", Args: []string{"serve"}},
 	}
 	c.Harness.OMP.Extensions = []string{"npm:example"}
 
@@ -105,9 +107,12 @@ func TestRenderOMPSharedSettings(t *testing.T) {
 	wantMCP := map[string]any{
 		"mcpServers": map[string]any{
 			"docs": map[string]any{
+				"type":  "http",
 				"url":   "https://docs.example.com/mcp",
 				"oauth": map[string]any{"clientId": "id", "callbackPort": 8765},
 			},
+			"legacy": map[string]any{"type": "sse", "url": "https://legacy.example.com/sse"},
+			"local":  map[string]any{"command": "example-mcp", "args": []any{"serve"}},
 		},
 	}
 	if diff := cmp.Diff(wantMCP, mcpTarget.Managed); diff != "" {
