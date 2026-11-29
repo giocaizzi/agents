@@ -220,7 +220,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 	}
 	st := term.NewStyle(d.Stdout, d.Getenv)
 	if !asJSON && (!quiet || doctor.Loud(state.findings)) {
-		renderDoctor(d.Stdout, st, state.findings, state.meta, 0)
+		renderDoctorKinds(d.Stdout, st, state.findings, state.meta, 0, state.kinds)
 	}
 
 	fixes, choices := planFixes(state.findings, state.settings)
@@ -263,7 +263,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 	renderFixes(d.Stdout, st, rep)
 	if len(rep.Applied) > 0 {
 		fmt.Fprintln(d.Stdout)
-		renderDoctor(d.Stdout, st, state.findings, "(remaining)", 0)
+		renderDoctorKinds(d.Stdout, st, state.findings, "(remaining)", 0, state.kinds)
 	}
 	return 0
 }
@@ -298,6 +298,7 @@ func (r fixReport) nonNil() fixReport {
 func renderFixes(w io.Writer, st term.Style, rep fixReport) {
 	st.Section(w, "Fixes")
 	if len(rep.Applied)+len(rep.Skipped) == 0 {
+		fmt.Fprint(w, "  ")
 		st.Empty(w, "no single-candidate fix")
 	}
 	for _, a := range rep.Applied {

@@ -104,9 +104,11 @@ func renderConfigList(w io.Writer, st term.Style, doc configListDoc, hasFile boo
 	for i, l := range doc.Layers {
 		rows[i] = []string{l.Layer, l.Kind, strconv.Itoa(l.Keys)}
 	}
-	st.Table(w, []string{"LAYER", "KIND", "KEYS"}, rows)
+	tiersTable(w, st, []string{"LAYER", "KIND", "KEYS"}, rows)
+	fmt.Fprintln(w)
 	st.Section(w, "Profiles")
 	if len(doc.Profiles) == 0 {
+		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
 		return
 	}
@@ -118,5 +120,5 @@ func renderConfigList(w io.Writer, st term.Style, doc configListDoc, hasFile boo
 		}
 		prows[i] = []string{p.Name, mark}
 	}
-	st.Table(w, []string{"PROFILE", "SELECTED"}, prows)
+	tiersTable(w, st, []string{"PROFILE", "SELECTED"}, prows)
 }

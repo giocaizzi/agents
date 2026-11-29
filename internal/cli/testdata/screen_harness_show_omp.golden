@@ -5,17 +5,17 @@ agents harness show — omp
     install.enabled            true            default
 
   CLI
-  provider         mixed (1 provider)
-  selected         yes
-  source           missing
-  version          —
-  method           native
-  recorded method  —
-  path             —
+    provider         mixed (1 provider)
+    selected         yes
+    source           missing
+    version          —
+    method           native
+    recorded method  —
+    path             —
 
   Native files
-  PATH                              FORMAT  MANAGED_KEYS
-  /home/acme/.omp/agent/config.yml  yaml    1
+    PATH                              FORMAT  MANAGED_KEYS
+    /home/acme/.omp/agent/config.yml  yaml    1
 
   OMP roles
     ROLE       VALUE         FALLS BACK TO                    NOTE

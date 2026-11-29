@@ -81,7 +81,7 @@ func (e pluginEnv) sync(dir string, dryRun, force bool, f *fakeRunner) (string, 
 	d := Deps{Stdout: &out, Stderr: &out, Getenv: func(string) string { return "" }}
 	_, err := d.syncCheckout(context.Background(), term.Style{}, checkoutSync{
 		run: f.run, now: func() time.Time { return clock },
-		registry: "acme/harness", dir: dir, stamp: e.stamp(), dryRun: dryRun, force: force,
+		registry: "acme/harness", dir: dir, stamp: e.stamp(), dryRun: dryRun, force: force, warnOut: &out,
 	})
 	return out.String(), err
 }
@@ -480,5 +480,24 @@ func TestPluginsUpdateJSONFailureBeforeDocument(t *testing.T) {
 	code, out, errOut := e.updateStreams(t, &fakeRunner{}, "-json")
 	if code != exitFindings || out != "" || !strings.Contains(errOut, "no plugin registry configured") {
 		t.Errorf("code = %d, stdout = %q, stderr = %q", code, out, errOut)
+	}
+}
+
+func TestSyncCheckoutPullFailureGoesToWarnOut(t *testing.T) {
+	t.Parallel()
+	e := newPluginEnv(t, pluginConfig)
+	if err := os.MkdirAll(filepath.Join(e.checkout, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.setStamp(t, 48*time.Hour)
+	var stdout, warn bytes.Buffer
+	d := Deps{Stdout: &stdout, Stderr: &warn, Getenv: func(string) string { return "" }}
+	f := &fakeRunner{fail: map[string]error{"git": errors.New("exit 1")}}
+	_, err := d.syncCheckout(t.Context(), term.Style{}, checkoutSync{
+		run: f.run, now: func() time.Time { return clock },
+		registry: "acme/harness", dir: e.checkout, stamp: e.stamp(), warnOut: &warn,
+	})
+	if err != nil || !strings.Contains(warn.String(), "pull failed (boom)") || stdout.Len() != 0 {
+		t.Errorf("err = %v, warn %q, stdout %q", err, warn.String(), stdout.String())
 	}
 }

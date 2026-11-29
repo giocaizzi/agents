@@ -467,10 +467,11 @@ func renderMCPServer(w io.Writer, st term.Style, f mcpShowServer, multi bool) {
 			add("callback port", strconv.Itoa(s.OAuth.CallbackPort))
 		}
 	}
-	st.KV(w, pairs)
+	indent(w, func(w io.Writer) { st.KV(w, pairs) })
 	fmt.Fprintln(w)
 	st.Section(w, "Native files")
 	if len(f.Targets) == 0 {
+		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
 		return
 	}
@@ -478,7 +479,7 @@ func renderMCPServer(w io.Writer, st term.Style, f mcpShowServer, multi bool) {
 	for i, t := range f.Targets {
 		rows[i] = []string{t.Harness, t.Path, dashDim(st, t.Status)}
 	}
-	st.Table(w, []string{colHarness, "PATH", "STATUS"}, rows)
+	tiersTable(w, st, []string{colHarness, "PATH", "STATUS"}, rows)
 }
 
 // markedKeys is "KEY=«redacted»" for each key of m, sorted, comma separated.

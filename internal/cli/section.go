@@ -79,6 +79,7 @@ func sectionRows(r *config.Resolved, prefix string, secret func(key string) bool
 func renderSection(w io.Writer, st term.Style, title string, rows []sectionRow, prefix string) {
 	st.Section(w, title)
 	if len(rows) == 0 {
+		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
 		return
 	}

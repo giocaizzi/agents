@@ -118,33 +118,12 @@ func (d Deps) runConfigEdit(ctx context.Context, args []string) int {
 	if err != nil {
 		return d.fail(cmd, err)
 	}
-	findings := d.editFindings(ctx, r)
+	findings := d.checkFindings(ctx, r, false, false)
 	renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, cmd, path, "config ok", 0)
 	if finding.HasErrors(findings) {
 		return exitFindings
 	}
 	return exitOK
-}
-
-// editFindings is the validation of agents check without -live and -v.
-func (d Deps) editFindings(ctx context.Context, r *config.Resolved) []finding.Finding {
-	findings := d.validate(r)
-	findings = append(findings, d.installFindings(ctx, r)...)
-	findings = append(findings, d.pluginFindings(ctx, r)...)
-	findings = append(findings, d.modelFindings(r)...)
-	findings = append(findings, d.featureFindings(r, false)...)
-	plan, err := d.renderPlan(r)
-	if err != nil {
-		findings = append(findings, finding.New("render", "%v", err))
-	}
-	for _, w := range plan.Warnings {
-		findings = append(findings, finding.Warn("render", "%s", w))
-	}
-	for _, n := range plan.Notes {
-		findings = append(findings, finding.Note("render", "%s", n))
-	}
-	sortFindings(findings)
-	return findings
 }
 
 // renderConfigShow is the TTY screen of config show: a heading, the inputs of

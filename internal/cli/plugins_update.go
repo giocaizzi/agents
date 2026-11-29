@@ -299,7 +299,11 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 	if setup.registry != "" {
 		stamp = filepath.Join(setup.resolved.Dirs.State, "registries", filepath.FromSlash(setup.registry)+".pulled")
 	}
-	sync := checkoutSync{run: run, now: now, registry: setup.registry, dir: mgr.HarnessDir, stamp: stamp, dryRun: flags.dryRun, force: flags.force}
+	warnOut := d.Stdout
+	if flags.jsonOutput {
+		warnOut = d.Stderr
+	}
+	sync := checkoutSync{warnOut: warnOut, run: run, now: now, registry: setup.registry, dir: mgr.HarnessDir, stamp: stamp, dryRun: flags.dryRun, force: flags.force}
 	action, err := out.syncCheckout(ctx, st, sync)
 	if err != nil {
 		return d.fail("plugins update", err)
@@ -429,6 +433,7 @@ type checkoutSync struct {
 	stamp    string // file whose mtime is the last successful pull; "" without a registry
 	dryRun   bool
 	force    bool
+	warnOut  io.Writer // where a failed pull is reported; stderr in -json mode
 }
 
 // syncCheckout clones the checkout when it is missing and otherwise pulls it
@@ -469,7 +474,7 @@ func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) 
 		return actionPulled, nil
 	}
 	if out, err := sc.run(ctx, step.name, step.args...); err != nil {
-		st.Warn(d.Stdout, fmt.Sprintf("registry checkout pull failed (%s)", failureDetail(string(out), err)))
+		st.Warn(sc.warnOut, fmt.Sprintf("registry checkout pull failed (%s)", failureDetail(string(out), err)))
 		return actionSkipped, nil
 	}
 	fmt.Fprintf(d.Stdout, "  %s registry checkout updated\n", st.Glyph(term.OK))

@@ -185,25 +185,28 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 		}
 		return v
 	}
-	st.KV(w, [][2]string{
-		{"provider", doc.CLI.Provider},
-		{"selected", doc.CLI.Selected},
-		{kvSource, dash(doc.CLI.Source)},
-		{"version", dash(doc.CLI.Version)},
-		{"method", dash(doc.CLI.Method)},
-		{"recorded method", dash(doc.CLI.RecordedMethod)},
-		{"path", dash(doc.CLI.Path)},
+	indent(w, func(w io.Writer) {
+		st.KV(w, [][2]string{
+			{"provider", doc.CLI.Provider},
+			{"selected", doc.CLI.Selected},
+			{kvSource, dash(doc.CLI.Source)},
+			{"version", dash(doc.CLI.Version)},
+			{"method", dash(doc.CLI.Method)},
+			{"recorded method", dash(doc.CLI.RecordedMethod)},
+			{"path", dash(doc.CLI.Path)},
+		})
 	})
 	fmt.Fprintln(w)
 	st.Section(w, "Native files")
 	if len(doc.Targets) == 0 {
+		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
 	} else {
 		table := make([][]string, 0, len(doc.Targets))
 		for _, t := range doc.Targets {
 			table = append(table, []string{sanitize(t.Path), t.Format, strconv.Itoa(t.ManagedKeys)})
 		}
-		st.Table(w, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
+		tiersTable(w, st, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
 	}
 	if len(doc.OMPRoles) > 0 {
 		fmt.Fprintln(w)
@@ -226,9 +229,5 @@ func renderOMPRoles(w io.Writer, st term.Style, roles []ompRole) {
 		}
 		rows[i] = []string{st.M + o.Role + st.O, value, o.FallsBackTo, note}
 	}
-	var b strings.Builder
-	st.Table(&b, []string{"ROLE", "VALUE", "FALLS BACK TO", "NOTE"}, rows)
-	for line := range strings.Lines(b.String()) {
-		fmt.Fprint(w, "  "+line)
-	}
+	tiersTable(w, st, []string{"ROLE", "VALUE", "FALLS BACK TO", "NOTE"}, rows)
 }
