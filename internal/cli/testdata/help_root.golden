@@ -9,7 +9,7 @@ COMMANDS
   apply        Install selected harness CLIs and write their native files
   harness      Inspect, install, or remove harness CLIs
   config       Inspect the configuration, starter file, schema, or feature matrix
-  prompt       Edit, show and check instruction layers
+  prompt       Edit, show, list and check instruction layers
   mcp          Manage MCP servers of workspaces
   models       Display model tiers (default) or sync data
   plugins      Inspect, update, or prune plugins

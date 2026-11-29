@@ -49,6 +49,8 @@ func (d Deps) runPrompt(ctx context.Context, args []string) int {
 		return d.runPromptEdit(ctx, rest)
 	case commandShow:
 		return d.runPromptShow(rest)
+	case commandList:
+		return d.runPromptList(rest)
 	case "matrix":
 		return d.runPromptMatrix(rest)
 	case commandCheck:

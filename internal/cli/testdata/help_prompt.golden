@@ -1,4 +1,4 @@
-agents prompt — Edit, show and check instruction layers
+agents prompt — Edit, show, list and check instruction layers
 
 USAGE
   agents prompt [command]
@@ -6,6 +6,7 @@ USAGE
 COMMANDS
   edit         Edit one instruction layer
   show         Print the composed instructions of one cell
+  list         List the instruction layers
   matrix       List the layers of every profile and harness
   check        Render every cell and report problems
 

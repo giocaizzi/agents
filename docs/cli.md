@@ -146,6 +146,7 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 |---|---|
 | `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$EDITOR` ([editor resolution](#editor)) |
 | `prompt show [-profile p] [-harness h]` | Print the composed text of one cell (default: the selected profile and the first selected harness). On a terminal a header block (profile, harness, layers, bytes) precedes the text; piped, only the raw text is printed |
+| `prompt list [-json]` | List the declared layers: `NAME`, `FILE`, `EXISTS`, `BYTES` and `USED BY` (the `profile/harness` cells that compose it, `—` when unused), then the `instructions` config section with the layer that set each key. Layer files are only stat'ed, never read. `prompt show` prints one cell; `prompt list` lists the layers. `-json` prints `{"layers": [{"name", "file", "exists", "bytes", "used_by": [{"profile", "harness"}]}], "config": {"section", "keys"}}` |
 | `prompt matrix [-json]` | One row per profile and harness with its layer list (`PROFILE` is omitted when no profile is declared). `-json` prints `{"cells": [{"profile", "harness", "layers"}]}` |
 | `prompt check [-all] [-json]` | Render every cell and report problems on the `check` screen (errors, notes, summary), all on stdout. A missing layer file of another profile is "skipped (not on this machine)"; `-all` makes it an error. `-json` prints `{"cells": [{"profile", "harness", "status", "message"}]}` with status `ok`, `skipped` or `error` |
 

@@ -61,9 +61,10 @@ func helpTree() helpNode {
 			{name: commandSchema, summary: "Print the JSON Schema of the configuration", defaults: "Writes the schema generated from the running binary to stdout.", example: "agents config schema"},
 			{name: commandFeatures, summary: "Show which config keys each harness supports", defaults: "Prints one row per key and one column per harness: written, no native setting, or planned. -harnesses limits the columns; -json prints the table with the evidence behind each cell. Reads no configuration.", example: "agents config features -harnesses claude,codex"},
 		}},
-		{name: commandPrompt, summary: "Edit, show and check instruction layers", children: []helpNode{
+		{name: commandPrompt, summary: "Edit, show, list and check instruction layers", children: []helpNode{
 			{name: "edit", summary: "Edit one instruction layer", arguments: "<name>  Layer name.", defaults: "Runs instructions.edit_command ({name} and {file} are replaced), else $EDITOR (see config edit for the editor order).", env: configHelpEnv + " EDITOR: fallback editor.", example: "agents prompt edit core"},
 			{name: commandShow, summary: "Print the composed instructions of one cell", defaults: "Uses the selected profile and the first selected harness unless -profile and -harness are set.", env: configHelpEnv, example: "agents prompt show -profile work -harness codex"},
+			{name: commandList, summary: "List the instruction layers", defaults: "Prints one row per declared layer with its file, whether it exists, its size and the cells that use it, then the instructions config with its origin. prompt show prints one cell; prompt list lists the layers. -json prints the layers and the config section.", env: configHelpEnv, example: "agents prompt list"},
 			{name: "matrix", summary: "List the layers of every profile and harness", defaults: "Prints one row per profile and harness.", env: configHelpEnv, example: "agents prompt matrix"},
 			{name: commandCheck, summary: "Render every cell and report problems", defaults: "A missing layer file of another profile is reported as skipped; -all makes it an error.", env: configHelpEnv, example: "agents prompt check -all"},
 		}},
