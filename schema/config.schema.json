@@ -77,7 +77,7 @@
         },
         "ask_timeout": {
           "type": "string",
-          "description": "How long to wait for an answer to a question. Written to claude. Not supported by copilot, vscode, codex, opencode, pi, omp, antigravity."
+          "description": "How long to wait for an answer to a question. Written to claude, omp. Not supported by copilot, vscode, codex, opencode, pi, antigravity."
         }
       },
       "additionalProperties": false,

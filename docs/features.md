@@ -25,7 +25,7 @@ The table is Go code (`internal/feature`); it also feeds the descriptions in the
 | `autonomy.allow_non_workspace_access` | planned | — | planned | — | ✓ | — | — | ✓ |
 | `autonomy.subagent_depth` | — | ✓ | ✓ | — | ✓ | — | ✓ | — |
 | `autonomy.allow_subagent_invocations` | — | — | ✓ | — | — | — | — | — |
-| `autonomy.ask_timeout` | ✓ | — | — | — | — | — | — | — |
+| `autonomy.ask_timeout` | ✓ | — | — | — | — | — | ✓ | — |
 | `permissions.allow_commands` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
 | `permissions.allowed_urls` | ✓ | ✓ | ✓ | — | ✓ | — | — | ✓ |
 | `permissions.allow_command_patterns` | ✓ | — | ✓ | ✓ | ✓ | — | ✓ | ✓ |
@@ -551,6 +551,7 @@ Documentation checked in 2026-11: https://github.com/can1357/oh-my-pi, coding-ag
 - `models.show_thinking_summaries`: `~/.omp/agent/config.yml: hideThinkingBlock`
 - `autonomy.execution_mode`: `~/.omp/agent/config.yml: tools` (https://raw.githubusercontent.com/can1357/oh-my-pi/main/docs/approval-mode.md (fetched 2026-11-28): ask = always-ask, auto = write, full = yolo)
 - `autonomy.subagent_depth`: `~/.omp/agent/config.yml: task`
+- `autonomy.ask_timeout`: `~/.omp/agent/config.yml: ask.timeout` (https://raw.githubusercontent.com/can1357/oh-my-pi/v19.2.1/packages/coding-agent/src/modes/settings.ts (fetched 2026-11-29): numeric seconds, including fractions; 0 disables; submits current/preselected answers, leaves required unanswered fields unanswered, disabled in plan mode; cfg:// approvals time out to deny)
 - `permissions.allow_commands`: `~/.omp/agent/config.yml: bash`
 - `permissions.allow_command_patterns`: `~/.omp/agent/config.yml: bash`
 - `permissions.deny_command_patterns`: `~/.omp/agent/config.yml: bash`
@@ -600,7 +601,6 @@ Documentation checked in 2026-11: https://github.com/can1357/oh-my-pi, coding-ag
 - no documented setting for access outside the workspace: `autonomy.allow_non_workspace_access`
 - no documented subagent invocation setting: `autonomy.allow_subagent_invocations`
 - no documented terminal bell setting: `notifications.terminal_bell`
-- no documented timeout for questions: `autonomy.ask_timeout`
 - no documented voice input setting: `voice.mode`
 - no public client flag in the documented MCP server fields: `mcp.servers.*.oauth.public_client`
 - no sandbox setting: `autonomy.sandbox_mode`

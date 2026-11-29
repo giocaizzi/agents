@@ -76,6 +76,8 @@ See [install.md](install.md) for OS defaults, allowed methods and removal paths.
 
 Prints each target path with its owner and format and, on the next line, the top-level keys `agents` manages in it, without writing anything. `-full` prints the managed content of each target instead (secrets redacted). `-harness <name>` limits the output to one harness.
 
+For OMP, `autonomy.ask_timeout = "60s"` renders native `ask.timeout: 60`; fractional durations retain fractional seconds and `"0"` disables the timeout. An empty value leaves it unmanaged. A malformed duration fails rendering with an `autonomy.ask_timeout` error (exit 1), rather than silently ignoring it. Explicit native settings override a valid shared value; see the [configuration reference](config.md#autonomy) for details.
+
 ### `apply`
 
 Installs missing CLIs for explicitly selected harnesses, writes native files, then removes deselected agents-installed CLIs when pruning is enabled. Existing CLIs are not reinstalled or adopted. Auto-detected harnesses never trigger an install.

@@ -136,10 +136,12 @@ Pruning requires an explicit `harnesses` list and is refused when `-harnesses` n
 | `allow_non_workspace_access` | bool | Allow access outside the workspace (Antigravity, opencode) |
 | `subagent_depth` | int | Maximum subagent nesting (opencode, oh-my-pi) |
 | `allow_subagent_invocations` | bool | Allow agents to invoke subagents |
-| `ask_timeout` | string | How long to wait for an answer (Claude `askUserQuestionTimeout`) |
+| `ask_timeout` | string | How long to wait for an answer (Claude `askUserQuestionTimeout`; OMP `ask.timeout` in seconds) |
 
 
 Any other value of the two modes is rejected. Each harness maps them to its own native settings, listed with their sources in [features.md](features.md) under each harness's rendered keys. A value with no exact native equivalent on a harness is not approximated: nothing is written for that harness and `agents apply` warns (for example `execution_mode = "auto"` on VS Code). The one exception is `sandbox_mode = "read-only"` on a harness with only an on/off sandbox (Claude Code, Copilot CLI, VS Code, Antigravity): it turns the sandbox on, approximate only toward the stricter side, and `agents apply` prints a `note:` saying so. On Claude Code, a managed sandbox also writes `sandbox.autoAllowBashIfSandboxed = false` unless the effective `defaultMode` (`harness.claude.default_mode`, else the `execution_mode` mapping) is `auto` or `bypassPermissions`, so the sandbox does not skip the prompts a mode that asks (or an unset one) wants. `harness.antigravity.enable_terminal_sandbox` is tri-state: an explicit `false` wins over `sandbox_mode = "workspace"`, and `harness.antigravity.tool_permission` is set from `execution_mode = "full"` only when `harness.antigravity.agent_mode` is unset. The harness's own typed field (`harness.claude.default_mode`, `harness.codex.approval_policy`, `harness.codex.sandbox_mode`, `harness.antigravity.agent_mode`, `harness.antigravity.tool_permission`, `harness.antigravity.enable_terminal_sandbox`) wins over the shared value. opencode and pi have no such settings, so the keys do nothing there.
+
+For OMP, `ask_timeout` is a Go duration string: `"60s"` writes `ask.timeout: 60`, and `"250ms"` writes `ask.timeout: 0.25`, preserving fractional seconds. An empty string leaves the setting unmanaged; `"0"` writes numeric zero, disabling the native timeout. A malformed duration fails OMP rendering with an `autonomy.ask_timeout` error, even when a native override is present. A valid shared value is rendered before `harness.omp.settings`, so an explicit `harness.omp.settings.ask.timeout` wins. Claude keeps the duration string unchanged. See [question timeout semantics](parity.md#omp-question-timeouts) for what OMP does when a timeout expires.
 
 ## `[permissions]`
 

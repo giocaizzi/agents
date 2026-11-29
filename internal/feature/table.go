@@ -147,7 +147,9 @@ func autonomyFeatures() []Feature {
 			rd(vscode, at(vscodeSettings, "chat.subagents.allowInvocationsFromSubagents"))),
 		shared("autonomy.ask_timeout", "How long to wait for an answer to a question.",
 			"no documented timeout for questions",
-			rd(claude, at(claudeSettings, "askUserQuestionTimeout"))),
+			rd(claude, at(claudeSettings, "askUserQuestionTimeout")),
+			rdv(omp, at(ompConfig, "ask.timeout"),
+				"https://raw.githubusercontent.com/can1357/oh-my-pi/v19.2.1/packages/coding-agent/src/modes/settings.ts (fetched 2026-11-29): numeric seconds, including fractions; 0 disables; submits current/preselected answers, leaves required unanswered fields unanswered, disabled in plan mode; cfg:// approvals time out to deny")),
 	}
 }
 
