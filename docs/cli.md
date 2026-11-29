@@ -126,7 +126,7 @@ Bare `agents plugins` is `plugins list`. Plugins come from `[plugins]` in the co
 | Command | Meaning |
 |---|---|
 | `plugins list [-json] [-harness h]` | Installed versus upstream versions per harness. `?` marks versions compared against the local checkout because the remote was unreachable |
-| `plugins update [-n] [-force] [-harness h]` | Pull the checkout at most once every 24 hours (`-force` pulls always), then update stale plugins and install missing ones through each harness's own CLI. When a selected harness is behind, the checkout is first fast-forwarded to the remote commit the plan was read from, even inside the 24 hours (no second fetch); a dirty or diverged checkout is left as is and the command exits 1. Each harness is reported updated only after its installed versions are read back and match the plan; a command that exits 0 without installing them counts as a failure (exit 1). It never deletes plugin caches: running sessions may still load the versions it replaced |
+| `plugins update [-n] [-force] [-harness h]` | Pull the checkout at most once every 24 hours (`-force` pulls always), then update stale plugins and install missing ones through each harness's own CLI. When a selected harness is behind, the checkout is first fast-forwarded to the remote commit the plan was read from, even inside the 24 hours (no second fetch); a dirty or diverged checkout is left as is and the command exits 1. Each harness is reported updated only after its installed versions are read back and match the plan; a command that exits 0 without installing them counts as a failure (exit 1). It does not invoke cache pruning, but native managers may replace old cache directories; restart affected harness sessions after updating |
 | `plugins prune [-n]` | Remove superseded Claude, Codex and oh-my-pi cache versions and the obsolete Antigravity plugin. An oh-my-pi version that `installed_plugins.json` still points at is kept |
 
 Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` are the same. A behind harness whose CLI is not on `PATH` is skipped with a warning. pi counts as installed when its `packages` entry resolves to the checkout, and `update` brings it current by advancing the checkout; a pi without that entry is skipped until `agents apply` links it. oh-my-pi registers or updates the marketplace and installs or upgrades plugins via `omp plugin`; opencode gets copies made by the checkout's installer, re-run by `update`. With the remote unreachable, `update` changes nothing and exits 1.
@@ -206,7 +206,7 @@ The composed text is written whole to `~/.claude/CLAUDE.md`, `~/.copilot/copilot
 **Preconditions:** `plugins.registry` is set and the target harness CLIs are on `PATH`. `update` pulls the registry checkout and fast-forwards it to the upstream it compares against.
 
 1. `agents plugins list`.
-2. `agents plugins update -n`, then `agents plugins update`.
+2. `agents plugins update -n`, then `agents plugins update`. Restart affected harness sessions afterward: native managers may replace cache directories that an older session still references.
 3. Only after every session started before the update is closed: `agents plugins prune -n`, then `agents plugins prune`. A session that is still open may be loading a replaced version.
 
 **Verify:** `update` exits 0 only when every acting harness reads back the planned versions; `agents plugins list` then shows no `↑`. A `?` means the upstream comparison was unavailable.
