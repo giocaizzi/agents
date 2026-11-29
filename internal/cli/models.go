@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -51,6 +52,7 @@ func defaultEndpoints() endpoints {
 type modelsOpts struct {
 	file string           // -file: the models.json to use instead of the cache one
 	cfg  *config.Resolved // the resolved configuration; loaded from the environment when nil
+	json bool             // -json: print one JSON document instead of the screen
 }
 
 // modelsFile is the model catalog file in the cache dir.
@@ -180,6 +182,7 @@ func overlayAliases(a *catalog.Aliases, aliases map[string]map[string]string) {
 func (d Deps) runModelsShow(args []string) int {
 	fs := d.newFlags("models")
 	file := fs.String("file", "", "path to models.json")
+	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -191,17 +194,93 @@ func (d Deps) runModelsShow(args []string) int {
 	if err != nil {
 		return d.modelsFail("%v", err)
 	}
+	if *asJSON {
+		if err := writeJSON(d.Stdout, buildModelsView(c)); err != nil {
+			return d.modelsFail("%v", err)
+		}
+		return 0
+	}
 	catalog.WriteTerminal(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), c)
 	return 0
+}
+
+// modelsView is the -json document of agents models.
+type modelsView struct {
+	SyncedAt string         `json:"synced_at"`
+	Tiers    []tierView     `json:"tiers"`
+	Untiered []untieredView `json:"untiered"`
+}
+
+type tierView struct {
+	Name   string      `json:"name"`
+	Models []modelView `json:"models"`
+}
+
+// modelView is one model; Rank holds 0 for a board the model is not ranked on.
+type modelView struct {
+	ID       string     `json:"id"`
+	Name     string     `json:"name"`
+	Provider string     `json:"provider"`
+	Rank     rankView   `json:"rank"`
+	Price    *priceView `json:"price,omitempty"`
+}
+
+type rankView struct {
+	Text int `json:"text"`
+	Code int `json:"code"`
+}
+
+// priceView is the first-party API price in $ per million tokens; the cache
+// prices are 0 when the provider lists none.
+type priceView struct {
+	In         float64 `json:"in"`
+	Out        float64 `json:"out"`
+	CacheRead  float64 `json:"cache_read"`
+	CacheWrite float64 `json:"cache_write"`
+}
+
+type untieredView struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+func buildModelsView(c catalog.Catalog) modelsView {
+	v := modelsView{SyncedAt: c.SyncedAt, Tiers: []tierView{}, Untiered: []untieredView{}}
+	for _, tier := range catalog.Tiers() {
+		tv := tierView{Name: tier, Models: []modelView{}}
+		for _, id := range c.Tiers[tier] {
+			m := c.Models[id]
+			mv := modelView{
+				ID: id, Name: cmp.Or(m.Name, id), Provider: m.Provider,
+				Rank: rankView{Text: m.Arena["text"].Rank, Code: m.Arena["coding"].Rank},
+			}
+			if m.API != nil {
+				mv.Price = &priceView{In: m.API.In, Out: m.API.Out, CacheRead: m.API.CacheRead, CacheWrite: m.API.CacheWrite}
+			}
+			tv.Models = append(tv.Models, mv)
+		}
+		v.Tiers = append(v.Tiers, tv)
+	}
+	v.Untiered = untieredViews(c, c.Untiered())
+	return v
+}
+
+func untieredViews(c catalog.Catalog, ids []string) []untieredView {
+	out := make([]untieredView, 0, len(ids))
+	for _, id := range ids {
+		out = append(out, untieredView{ID: id, Reason: catalog.UntieredReason(c.Models[id])})
+	}
+	return out
 }
 
 func (d Deps) runModelsSync(ctx context.Context, args []string) int {
 	fs := d.newFlags("models sync")
 	file := fs.String("file", "", "path to models.json")
+	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
-	return d.syncModels(ctx, modelsOpts{file: *file}, defaultEndpoints(), time.Now)
+	return d.syncModels(ctx, modelsOpts{file: *file, json: *asJSON}, defaultEndpoints(), time.Now)
 }
 
 // syncModels fetches every source, then writes models.json; any failure before
@@ -250,19 +329,51 @@ func (d Deps) syncModels(ctx context.Context, opts modelsOpts, ep endpoints, now
 		return d.modelsFail("%v", err)
 	}
 
+	if opts.json {
+		view := syncView{
+			Models:   len(next.Models),
+			Arena:    next.Sources.Arena.PublishDate,
+			Untiered: untieredViews(next, rep.Untiered),
+			Stale:    nonNil(rep.Stale),
+		}
+		if err := writeJSON(d.Stdout, view); err != nil {
+			return d.modelsFail("%v", err)
+		}
+		return 0
+	}
+	d.printSync(next, rep)
+	return 0
+}
+
+// syncView is the -json document of agents models sync.
+type syncView struct {
+	Models   int            `json:"models"`
+	Arena    string         `json:"arena"`
+	Untiered []untieredView `json:"untiered"`
+	Stale    []string       `json:"stale"`
+}
+
+// printSync writes the sync result: the summary, then the warnings.
+func (d Deps) printSync(next catalog.Catalog, rep catalog.Report) {
 	st := term.NewStyle(d.Stdout, d.Getenv)
-	fmt.Fprintf(d.Stdout, "%s✓%s synced %d models · arena %s %s\n",
-		st.G, st.O, len(next.Models), next.Sources.Arena.Board, next.Sources.Arena.PublishDate)
+	st.Heading(d.Stdout, "models sync", "", "")
+	fmt.Fprintf(d.Stdout, "  %s synced %d models · arena %s %s\n", st.Glyph(term.OK),
+		len(next.Models), next.Sources.Arena.Board, next.Sources.Arena.PublishDate)
+	if len(rep.Untiered)+len(rep.Stale)+len(rep.Unmatched) == 0 {
+		return
+	}
+	fmt.Fprintln(d.Stdout)
+	st.Section(d.Stdout, "Warnings")
+	warn := func(msg string) { fmt.Fprintf(d.Stdout, "    %s %s\n", st.Glyph(term.Warn), msg) }
 	for _, id := range rep.Untiered {
-		st.Warn(d.Stdout, fmt.Sprintf("untiered: %s (%s): %s", id, next.Models[id].Name, catalog.UntieredReason(next.Models[id])))
+		warn(fmt.Sprintf("untiered: %s (%s): %s", id, next.Models[id].Name, catalog.UntieredReason(next.Models[id])))
 	}
 	for _, id := range rep.Stale {
-		st.Warn(d.Stdout, fmt.Sprintf("stale: %s (no provider lists it; kept)", id))
+		warn(fmt.Sprintf("stale: %s (no provider lists it; kept)", id))
 	}
 	if len(rep.Unmatched) > 0 {
-		st.Warn(d.Stdout, fmt.Sprintf("unmatched source names: %s%s%s", st.D, strings.Join(rep.Unmatched, ", "), st.O))
+		warn(fmt.Sprintf("unmatched source names: %s%s%s", st.D, strings.Join(rep.Unmatched, ", "), st.O))
 	}
-	return 0
 }
 
 type fileWrite struct {
