@@ -18,8 +18,10 @@ func TestHeading(t *testing.T) {
 		style                term.Style
 		want                 string
 	}{
-		{"colour", "models", "tier list", "catalog 2026-11-20", tagged,
-			"<b>agents models — tier list</>   <d>catalog 2026-11-20</>\n\n"},
+		{
+			"colour", "models", "tier list", "catalog 2026-11-20", tagged,
+			"<b>agents models — tier list</>   <d>catalog 2026-11-20</>\n\n",
+		},
 		{"plain", "models", "tier list", "m", term.Style{}, "agents models — tier list   m\n\n"},
 		{"bare", "doctor", "", "", term.Style{}, "agents doctor\n\n"},
 	}
