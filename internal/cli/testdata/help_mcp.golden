@@ -6,5 +6,7 @@ USAGE
 COMMANDS
   sync         Write the MCP files of workspaces
   add          Add or update a workspace MCP server and sync
+  list         List MCP servers of the config and its workspaces
+  show         Show the MCP config section or one server
 
 Use agents help <command> for command-specific help.
