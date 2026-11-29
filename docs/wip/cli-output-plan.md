@@ -1,6 +1,6 @@
 # CLI output plan: pretty screens and `-json`
 
-Status: decisions taken (section 6); implementation pending. Scope: every command of `agents` gets a consistent human screen; `-json` where the data is worth scripting.
+Status: implemented; the conventions now live in [docs/cli.md](../cli.md#output). This plan is kept as the record of the decisions. Scope: every command of `agents` gets a consistent human screen; `-json` where the data is worth scripting.
 
 ## 1. Inventory (observed on a temp XDG tree, `NO_COLOR=1`; `usage`, `plugins update` and `models sync` read from code, as they use network or credentials)
 

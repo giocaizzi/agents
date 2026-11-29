@@ -10,8 +10,8 @@ COMMANDS
   harness      Inspect, install, or remove harness CLIs
   config       Inspect the configuration, starter file, schema, or feature matrix
   prompt       Edit, show, list and check instruction layers
-  mcp          Manage MCP servers of workspaces
-  models       Display model tiers (default) or sync data
+  mcp          List, show, add and sync MCP servers of the config and of workspaces
+  models       Show model tiers (default), the models config, or sync data
   plugins      Inspect, update, or prune plugins
   usage        Show live provider account usage and refresh the cache
   doctor       Advise on models, accounts, and capacity from cached usage

@@ -129,3 +129,76 @@ func TestCLIHasNoHandBuiltEscapes(t *testing.T) {
 		t.Errorf("internal/cli must use the internal/term helpers, not a hand-built escape: %s", hit)
 	}
 }
+
+// helpPaths walks the command tree through `agents help` output and returns
+// every command path, groups included.
+func helpPaths(t *testing.T, bin, root string, path []string) []string {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), bin, append([]string{"help"}, path...)...)
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("agents help %v: %v", path, err)
+	}
+	var children []string
+	in := false
+	for line := range strings.SplitSeq(string(out), "\n") {
+		switch {
+		case line == "COMMANDS":
+			in = true
+		case in && strings.HasPrefix(line, "  "):
+			children = append(children, strings.Fields(line)[0])
+		case in:
+			in = false
+		}
+	}
+	paths := make([]string, 1, 1+len(children))
+	paths[0] = strings.Join(path, " ")
+	for _, c := range children {
+		paths = append(paths, helpPaths(t, bin, root, append(append([]string{}, path...), c))...)
+	}
+	return paths
+}
+
+// Every command with a -json flag must be documented with it in docs/cli.md:
+// a line naming the command path and -json.
+func TestJSONFlagsAreDocumented(t *testing.T) {
+	t.Parallel()
+	root := moduleRoot(t)
+	bin := filepath.Join(t.TempDir(), "agents")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "./cmd/agents")
+	build.Dir = root
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	doc, err := os.ReadFile(filepath.Join(root, "docs", "cli.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(doc), "\n")
+	var missing []string
+	for _, p := range helpPaths(t, bin, root, nil) {
+		if p == "" || p == "help" {
+			continue
+		}
+		cmd := exec.CommandContext(t.Context(), bin, append(strings.Fields(p), "--help")...)
+		cmd.Dir = root
+		out, _ := cmd.Output()
+		if !strings.Contains(string(out), "\n  -json") {
+			continue
+		}
+		found := false
+		for _, l := range lines {
+			if strings.Contains(l, "-json") && strings.Contains(l, p) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			missing = append(missing, p)
+		}
+	}
+	if len(missing) > 0 {
+		t.Errorf("docs/cli.md must mention -json together with each of these commands: %s", strings.Join(missing, ", "))
+	}
+}

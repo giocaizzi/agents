@@ -10,4 +10,7 @@ COMMANDS
   matrix       List the layers of every profile and harness
   check        Render every cell and report problems
 
+DEFAULTS
+  Bare prompt prints this help; prompt show prints one cell and prompt list lists the layers.
+
 Use agents help <command> for command-specific help.

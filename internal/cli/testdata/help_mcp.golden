@@ -1,4 +1,4 @@
-agents mcp — Manage MCP servers of workspaces
+agents mcp — List, show, add and sync MCP servers of the config and of workspaces
 
 USAGE
   agents mcp [command]
@@ -8,5 +8,8 @@ COMMANDS
   add          Add or update a workspace MCP server and sync
   list         List MCP servers of the config and its workspaces
   show         Show the MCP config section or one server
+
+DEFAULTS
+  A subcommand is required (bare mcp prints this help and exits 2); mcp list lists the servers and mcp show shows one server or the mcp config section.
 
 Use agents help <command> for command-specific help.

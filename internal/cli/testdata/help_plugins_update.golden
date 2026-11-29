@@ -28,7 +28,7 @@ OPTIONS
     Show this help and exit.
 
 DEFAULTS
-  Pulls the registry checkout at most once a day (-force always); -n previews changes.
+  Pulls the registry checkout at most once a day (-force always); -n previews changes; -json prints the result as one document.
 
 ENVIRONMENT
   AGENTS_CONFIG: config file; AGENTS_PROFILE: profile; AGENTS_HARNESSES: harnesses; XDG_CONFIG_HOME (Windows APPDATA): config directory. XDG_DATA_HOME (Windows LOCALAPPDATA): registry checkouts.

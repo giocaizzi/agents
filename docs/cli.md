@@ -25,9 +25,31 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 | 1 | Error findings, a refused target, a failed operation, or live file drift reported by `check -live` |
 | 2 | Usage error: unknown command, bad or missing flag, wrong argument count |
 
-Fatal errors print `✗ <command>: <message>` on stderr; with `-json` stdout stays empty.
+Fatal errors print `✗ <command>: <message>` on stderr; with `-json` stdout stays empty. Streams, glyphs, colour and the `-json` conventions are in [Output](#output).
 
 `models`, `doctor`, `usage` and `harness status` are advisory: they report and do not fail on a finding. Config load errors still fail config-reading commands. CLI ownership drift (`drift remove <harness>`) does not fail an operation.
+
+## Output
+
+Every command prints one of two forms: a pretty screen for people, or, where the command has `-json`, one JSON document for scripts.
+
+- **Streams.** stdout carries the screen or exactly one JSON document and nothing else. Diagnostics, warnings and fatal errors go to stderr as text, in both forms. A failure before the document exists leaves stdout empty. Exit codes are the same in both forms (see the table above); findings are data inside the document and set exit 1 as in text mode.
+- **Glyphs.** `✓` ok, `!` warning, `✗` error, `–` skipped, `i` info. A glyph is never the only signal: the words next to it say the same.
+- **Colour.** One meaning per hue: blue for structure (headings, section titles), mauve for identifiers (names, accounts), green ok, yellow warning, red error, cyan for hints and next steps, dim for secondary text.
+- **`NO_COLOR`** turns colour off and keeps the glyphs. **`TERM=dumb`** also switches to ASCII glyphs (`ok`, `!`, `x`, `-`). A non-terminal stdout (a pipe, a file) gets no colour.
+- **Raw bodies stay raw.** `render`, `prompt show`, `config show`, `config schema` and `init -print` print file or document bodies; piped, their bytes are identical to what is written to disk. The header blocks of `render` appear on a terminal only.
+- **Fatal errors** print `✗ <command>: <message>` on stderr.
+
+### `-json`
+
+`-json` is the same flag on every command that has it (`--json` also works). Conventions:
+
+- The top level is an object, never a bare array, with named lists (`findings`, `servers`, `targets`).
+- Keys are `snake_case`, indented two spaces, with a trailing newline. Empty lists are `[]`, never `null`.
+- Timestamps are RFC 3339 in UTC; durations are integer seconds; percentages are numbers from 0 to 100.
+- `usage`, `render`, `apply` and `mcp sync` carry an integer `schema_version`, because their payloads are persisted or parsed by other tools.
+- The document carries exactly what text mode prints, nothing more. Values that can hold a secret (MCP `env` and `headers`, OAuth values, `${VAR}` expansions) are redacted as `«redacted»` in both forms.
+- Before 1.0, fields are only added, never renamed or removed, as a convention rather than a promise; a breaking change is named in the release notes. Why one convention: [design.md](design.md#one-json-convention).
 
 ## Commands
 

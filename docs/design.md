@@ -53,6 +53,10 @@ State is saved atomically after each completed action and refuses to overwrite a
 
 Workspace MCP files are written inside repositories and usually committed, so they never hold an expanded `${VAR}`. The reference stays where the harness expands it itself; for a harness that does not, the server is skipped with a warning. User-level files get expanded values, created `0600`, and diffs redact them.
 
+### One JSON convention
+
+Seven commands had a `-json` flag with seven shapes; scripts that parse one could not reuse the parser for another, and several printed `null` for an empty list. Every `-json` now follows one convention (an object at the top level, named lists, `snake_case`, `[]` never `null`, RFC 3339 UTC times, a `schema_version` where the payload is persisted or parsed by other tools), written by one helper so a command cannot drift. The document carries exactly what the text screen prints, so redaction is decided once, in the view, and `-json` is never a way around it. stdout holds only the document and diagnostics stay on stderr, so `agents ... -json | jq` works with the same exit codes as text mode. Fields are only added before 1.0, but that is a convention, not a promise. Reference: [cli.md](cli.md#output).
+
 ### Model ownership split
 
 - **Plugins own** agent roles (the agent files) and Claude's frontmatter model default.
