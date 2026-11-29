@@ -41,6 +41,10 @@ Native installs record only recipe paths newly created by that install and Windo
 
 State is saved atomically after each completed action and refuses to overwrite a concurrent state change. Corrupt install state blocks operations until repaired or deleted. Deleting `install.json` loses removals, not CLIs: existing CLIs are then treated as user-installed and left alone. Keep the state to retain agents' ability to remove what it installed.
 
+### Doctor fixes only single candidates, never silently
+
+`doctor -fix` is the one place agents edits a config it did not create, so it is narrow. It applies only a finding with exactly one suggested value for one key; with several candidates the choice is the user's and the finding is listed, not guessed. Every fix is shown as a diff and confirmed per key, and without a terminal nothing is written. The edit keeps comments and layout, targets the file the key's origin names, and is not recorded in the apply manifest: the file stays the user's, so apply never treats the key as managed.
+
 ### Project config is not read
 
 0.2 searched the working directory for an `agents.toml`. 0.3 does not: `agents apply` writes into the home directory, including permission rules and commands, so letting a cloned repository change those would let untrusted content widen an agent's permissions. Everything comes from the user's own file, `[os.<goos>]` and profile overlays, and the environment. Per-project MCP servers are an explicit user decision instead: `mcp.workspaces` in the user config.

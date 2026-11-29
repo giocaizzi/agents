@@ -54,7 +54,7 @@ YAML rules:
 - A mapping value of `null` (also `~` or an empty value) is unset, not a request to erase a value inherited from another layer. Null list elements are rejected. Use `[]` for an explicitly empty list.
 - Quote versions, model identifiers that look numeric, and dates when a string is intended: `"1.0"`, `"2026-11-29"`. An unquoted date is rejected; a numeric value is not a string.
 - Use `true` and `false` for booleans. `yes` and `on` are strings, not booleans.
-- Both formats use `#` comments. Apart from creating a starter, agents never rewrites your config. `config show` remains resolved TOML (or JSON with `-json`), not a format converter; its `# files:` header still names the input files.
+- Both formats use `#` comments. Apart from creating a starter and a confirmed `doctor -fix` (one key per fix, comments kept), agents never rewrites your config. `config show` remains resolved TOML (or JSON with `-json`), not a format converter; its `# files:` header still names the input files.
 
 ## Precedence
 

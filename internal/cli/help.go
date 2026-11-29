@@ -80,7 +80,7 @@ func helpTree() helpNode {
 			{name: commandPrune, summary: "Prune plugins across harnesses", defaults: "-n previews removals.", env: pluginHelpEnv, example: "agents plugins prune -n"},
 		}},
 		{name: "usage", summary: "Show live provider account usage and refresh the cache", defaults: "Queries all discovered providers unless -provider is set.", env: "HOME, XDG_CONFIG_HOME: account discovery; XDG_CACHE_HOME: usage cache; provider credentials are discovered from native client stores and provider environment variables.", example: "agents usage -provider anthropic"},
-		{name: "doctor", summary: "Advise on models, accounts, and capacity from cached usage", defaults: "Reads configuration and the usage cache without refreshing provider usage.", env: configHelpEnv + " XDG_CACHE_HOME: usage cache.", example: "agents doctor -json"},
+		{name: "doctor", summary: "Advise on models, accounts, and capacity from cached usage", defaults: "Reads configuration and the usage cache without refreshing provider usage. -fix sets the one suggested model of a better-model finding, after a diff and a confirmation on a terminal; -n previews.", env: configHelpEnv + " XDG_CACHE_HOME: usage cache.", example: "agents doctor -fix -n"},
 		{name: commandVersion, summary: "Print version information", defaults: "Prints the build version, or dev when unavailable; -json prints version, commit, Go version, OS and architecture.", example: "agents version"},
 		{name: helpCmd, summary: "Show help for a command path", arguments: "[command...]  Command and optional nested subcommand.", defaults: "Without arguments, shows root help.", example: "agents help mcp add"},
 	}}

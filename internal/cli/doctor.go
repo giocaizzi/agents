@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/doctor"
 	"github.com/giocaizzi/agents/internal/term"
 	usg "github.com/giocaizzi/agents/internal/usage"
@@ -35,9 +36,15 @@ func (d Deps) runDoctorBudget(args []string, now func() time.Time, budget time.D
 	flags := d.newFlags("doctor")
 	quiet := flags.Bool("q", false, "print nothing when there is nothing to report")
 	asJSON := flags.Bool("json", false, "print the findings as JSON")
+	fix := flags.Bool("fix", false, "apply the single-candidate fixes, asking before each")
+	dry := flags.Bool("n", false, "with -fix, show the diffs and write nothing")
 	cf := addConfigFlags(flags)
 	if err := flags.Parse(args); err != nil {
 		return d.parseFailure(flags, err)
+	}
+	if *fix {
+		// Prompts must not run against the time budget, so -fix is not buffered.
+		return d.doctorFix(now, *quiet, *asJSON, *dry, cf)
 	}
 
 	// The worker owns its buffers and hands them over on done; after an
@@ -76,9 +83,42 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 		}
 	}
 
-	cfg, err := d.loadConfig(cf)
+	st, err := d.doctorCompute(now, note, cf)
 	if err != nil {
 		return fail(err)
+	}
+	findings, meta := st.findings, st.meta
+
+	switch {
+	case asJSON:
+		if err := writeDoctorJSON(&r.out, findings); err != nil {
+			return fail(err)
+		}
+	case quiet && !doctor.Loud(findings):
+	default:
+		limit := 0
+		if quiet {
+			limit = quietLines
+		}
+		renderDoctor(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit)
+	}
+	return r
+}
+
+// doctorState is what one run of the checks found.
+type doctorState struct {
+	res      *config.Resolved
+	settings []doctor.Setting
+	findings []doctor.Finding
+	meta     string // the dim text after the title
+}
+
+// doctorCompute loads the inputs and runs the checks; note reports what it
+// ignored (a bad catalog or cache).
+func (d Deps) doctorCompute(now func() time.Time, note func(string, ...any), cf *configFlags) (*doctorState, error) {
+	cfg, err := d.loadConfig(cf)
+	if err != nil {
+		return nil, err
 	}
 	cat, _, err := d.loadCatalog(cfg, "", false)
 	if err != nil {
@@ -112,29 +152,16 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 		harnesses = snapshotHarnesses(clean)
 	}
 	harnesses = orderHarnesses(harnesses)
+	settings := doctor.Settings(cfg.Config, harnesses)
 	findings := doctor.Check(doctor.Input{
 		Catalog:   cat,
-		Settings:  doctor.Settings(cfg.Config, harnesses),
+		Settings:  settings,
 		Harnesses: harnesses,
 		Snapshots: clean,
 		HaveUsage: haveUsage,
 		Now:       at,
 	})
-
-	switch {
-	case asJSON:
-		if err := writeDoctorJSON(&r.out, findings); err != nil {
-			return fail(err)
-		}
-	case quiet && !doctor.Loud(findings):
-	default:
-		limit := 0
-		if quiet {
-			limit = quietLines
-		}
-		renderDoctor(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit)
-	}
-	return r
+	return &doctorState{res: cfg, settings: settings, findings: findings, meta: meta}, nil
 }
 
 // writeDoctorJSON writes {"findings": [...]}, an empty list as [].

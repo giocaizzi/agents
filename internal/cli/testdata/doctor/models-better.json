@@ -1,0 +1,27 @@
+{
+  "modelCatalog": {
+    "schema": 2,
+    "syncedAt": "2026-11-05",
+    "since": "2026-01-01",
+    "providers": ["anthropic"],
+    "sources": {"arena": {"publishDate": "2026-11-05", "board": "text_style_control"}},
+    "tiers": {
+      "lightweight": [],
+      "versatile": [],
+      "powerful": ["anthropic/old-1", "anthropic/new-2"],
+      "extra": []
+    },
+    "models": {
+      "anthropic/old-1": {
+        "name": "Old 1", "provider": "anthropic", "id": "old-1", "releaseDate": "2026-01-10",
+        "api": {"in": 3, "out": 15},
+        "arena": {"coding": {"rank": 9, "rating": 1200}}
+      },
+      "anthropic/new-2": {
+        "name": "New 2", "provider": "anthropic", "id": "new-2", "releaseDate": "2026-09-10",
+        "api": {"in": 2.5, "out": 12.5},
+        "arena": {"coding": {"rank": 2, "rating": 1300}}
+      }
+    }
+  }
+}
