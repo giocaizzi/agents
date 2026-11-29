@@ -1,0 +1,6 @@
+  Fixes
+    – models.tiers.driver.claude  preview (-n)
+    – models.tiers.scout.codex  set by env AGENTS_X, not a config file
+
+  Needs your choice
+    i scout: Old 1 → New 2 or New 3
