@@ -41,3 +41,14 @@ func DiffKey(filePath string, f Format, path []string, oldText, newText string) 
 func WriteFile(path string, data []byte, mode fs.FileMode) error {
 	return writeAtomic(path, data, mode, nil)
 }
+
+// ErrChanged is wrapped by WriteFileIfUnchanged when the file no longer holds
+// the text it was read as.
+var ErrChanged = errChanged
+
+// WriteFileIfUnchanged is WriteFile that first checks, just before the
+// replace, that path still holds read; otherwise it writes nothing and the
+// error wraps ErrChanged.
+func WriteFileIfUnchanged(path string, data []byte, mode fs.FileMode, read string) error {
+	return writeAtomic(path, data, mode, unchangedSince(path, read, true))
+}
