@@ -26,6 +26,7 @@ func (d Deps) runUsage(ctx context.Context, args []string) int {
 func (d Deps) runUsageWith(ctx context.Context, args []string, store provider.Store, f usageFetcher) int {
 	flags := d.newFlags("usage")
 	only := flags.String("provider", "", "limit the output to one provider id")
+	asJSON := flags.Bool("json", false, "print the report as JSON")
 	if err := flags.Parse(args); err != nil {
 		return d.parseFailure(flags, err)
 	}
@@ -45,6 +46,12 @@ func (d Deps) runUsageWith(ctx context.Context, args []string, store provider.St
 
 	if *only != "" {
 		snaps = filterProvider(snaps, *only)
+	}
+	if *asJSON {
+		if err := writeJSON(d.Stdout, usageView(snaps, now)); err != nil {
+			return d.fail("usage", err)
+		}
+		return 0
 	}
 	renderUsage(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), snaps, now)
 	return 0

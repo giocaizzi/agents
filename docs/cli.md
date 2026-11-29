@@ -184,7 +184,7 @@ In `models tiers` a cell is the tier's model id, `plugin default` (the tier has 
 
 ### `usage` and `doctor`
 
-`usage [-provider id]` queries every discovered provider account and rewrites the usage cache in `<cache>`; a provider that fails keeps its last values, marked stale. `doctor [-q] [-json]` reads the config and that cache only (no network) and advises on model drift, capacity and accounts; `-q` prints nothing when there is nothing to report.
+`usage [-provider id] [-json]` queries every discovered provider account and rewrites the usage cache in `<cache>`; a provider that fails keeps its last values, marked stale. `-json` prints one document `{schema_version, generated_at, providers[]}` (per provider: account, plan, harnesses, status, stale, fetched_at, note and limits with used, remaining, cap, percent, resets_at); `-provider` filters both modes, and cache or fetch notes stay on stderr. `doctor [-q] [-json]` reads the config and that cache only (no network) and advises on model drift, capacity and accounts; `-q` prints nothing when there is nothing to report.
 
 Usage is grouped into separate account blocks: provider, plan and account on
 the heading, harnesses on their own line, then limits labeled with percentages

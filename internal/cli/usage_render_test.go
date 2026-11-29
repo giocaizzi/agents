@@ -3,8 +3,6 @@ package cli
 import (
 	"bytes"
 	"flag"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +13,7 @@ import (
 	usg "github.com/giocaizzi/agents/internal/usage"
 )
 
-var update = flag.Bool("update", false, "rewrite testdata/usage_golden.txt")
+var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 
 var renderNow = time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) // a Friday
 
@@ -79,25 +77,8 @@ func sampleSnapshots() []usg.Snapshot {
 func TestRenderUsageGolden(t *testing.T) {
 	t.Parallel()
 	var buf bytes.Buffer
-	st := term.NewStyle(&buf, func(string) string { return "" }) // not an *os.File: no colour
-	renderUsage(&buf, st, sampleSnapshots(), renderNow)
-
-	golden := filepath.Join("testdata", "usage_golden.txt")
-	if *update {
-		if err := os.MkdirAll("testdata", 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(golden, buf.Bytes(), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	want, err := os.ReadFile(golden)
-	if err != nil {
-		t.Fatalf("read golden (run with -update): %v", err)
-	}
-	if diff := cmp.Diff(strings.ReplaceAll(string(want), "\r\n", "\n"), buf.String()); diff != "" {
-		t.Errorf("output differs from golden (-want +got):\n%s", diff)
-	}
+	renderUsage(&buf, term.Style{}, sampleSnapshots(), renderNow)
+	assertGolden(t, "screen_usage", buf.String())
 }
 
 func TestRenderUsageColour(t *testing.T) {
