@@ -208,10 +208,22 @@ func fetchRemoteTip(ctx context.Context, dir string) error {
 	return nil
 }
 
-// readFetchedVersion reads a plugin version from FETCH_HEAD of the checkout at dir.
-func readFetchedVersion(ctx context.Context, dir, name string) string {
+// fetchedRevision resolves FETCH_HEAD of the checkout at dir to a commit id, so
+// later reads use that snapshot even if another fetch moves FETCH_HEAD.
+func fetchedRevision(ctx context.Context, dir string) (string, error) {
+	cmd := exec.CommandContext(ctx, "git", "-C", dir, "rev-parse", "--verify", "--quiet", "FETCH_HEAD^{commit}")
+	cmd.Env = gitEnv()
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("resolve FETCH_HEAD in %s: %w", dir, err)
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+// readRevisionVersion reads a plugin version at commit rev of the checkout at dir.
+func readRevisionVersion(ctx context.Context, dir, rev, name string) string {
 	for _, cand := range versionCandidates() {
-		cmd := exec.CommandContext(ctx, "git", "-C", dir, "show", "FETCH_HEAD:"+path.Join("plugins", name, cand))
+		cmd := exec.CommandContext(ctx, "git", "-C", dir, "show", rev+":"+path.Join("plugins", name, cand))
 		cmd.Env = gitEnv()
 		data, err := cmd.Output()
 		if err != nil {
@@ -224,38 +236,45 @@ func readFetchedVersion(ctx context.Context, dir, name string) string {
 	return ""
 }
 
-// upstreamVersions returns the upstream version of each named registry plugin.
-// When dir is a git checkout it fetches the remote tip and reads versions from
-// it, leaving the working tree untouched; if the fetch fails it falls back to
-// the working tree and reports fresh=false. A plain directory is read as is.
-func upstreamVersions(ctx context.Context, dir string, names []string) (map[string]string, bool) {
-	out := make(map[string]string, len(names))
-	fresh := true
-	useGit := false
+// upstreamVersions returns the upstream version of each named registry plugin
+// and the commit they were read from. When dir is a git checkout it fetches
+// the remote tip and reads versions from that commit, leaving the working tree
+// untouched; if the fetch fails it falls back to the working tree, returns no
+// commit and reports fresh=false. A plain directory is read as is.
+func upstreamVersions(ctx context.Context, dir string, names []string) (versions map[string]string, rev string, fresh bool) {
+	versions = make(map[string]string, len(names))
 	if dir == "" {
-		return out, fresh
+		return versions, "", true
 	}
-	if dir != "" {
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
-			if fetchRemoteTip(ctx, dir) == nil {
-				useGit = true
-			} else {
-				fresh = false
+	fresh = true
+	if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
+		if fetchRemoteTip(ctx, dir) == nil {
+			if r, err := fetchedRevision(ctx, dir); err == nil {
+				rev = r
 			}
 		}
+		fresh = rev != ""
 	}
 	for _, name := range names {
-		if useGit {
-			out[name] = readFetchedVersion(ctx, dir, name)
+		if rev != "" {
+			versions[name] = readRevisionVersion(ctx, dir, rev, name)
 		} else {
-			out[name] = ReadPluginVersion(filepath.Join(dir, "plugins", name))
+			versions[name] = ReadPluginVersion(filepath.Join(dir, "plugins", name))
 		}
 	}
-	return out, fresh
+	return versions, rev, fresh
 }
 
 // ListPlugins inspects all configured plugins and their status per harness.
 func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
+	list, _ := m.Inspect(ctx)
+	return list
+}
+
+// Inspect is ListPlugins that also returns the registry commit the upstream
+// versions were read from: the fetched remote tip of a git checkout, or ""
+// for a plain directory or when the fetch failed.
+func (m Manager) Inspect(ctx context.Context) ([]PluginInfo, string) {
 	upstreamNames := pluginreg.Names(m.HarnessDir)
 	if len(upstreamNames) == 0 {
 		upstreamNames = make([]string, 0, len(m.Plugins))
@@ -265,7 +284,7 @@ func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
 		sort.Strings(upstreamNames)
 	}
 
-	versions, fresh := upstreamVersions(ctx, m.HarnessDir, upstreamNames)
+	versions, rev, fresh := upstreamVersions(ctx, m.HarnessDir, upstreamNames)
 	out := make([]PluginInfo, 0, len(upstreamNames)+len(m.Standalone))
 
 	for _, name := range upstreamNames {
@@ -274,23 +293,11 @@ func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
 			UpstreamVersion: versions[name],
 			UpstreamStale:   !fresh,
 			Enabled:         make(map[string]bool),
-			Installed:       make(map[string]string),
+			Installed:       m.installed(name),
 		}
-
-		if hs, ok := m.Plugins[name]; ok {
-			for _, h := range hs {
-				info.Enabled[h] = true
-			}
+		for _, h := range m.Plugins[name] {
+			info.Enabled[h] = true
 		}
-
-		info.Installed[harnessAntigravity] = m.antigravityVersion(name)
-		info.Installed[harnessClaude] = m.claudeVersion(name)
-		info.Installed[harnessCodex] = m.codexVersion(name)
-		info.Installed[harnessCopilot] = m.copilotVersion(name)
-		info.Installed[harnessOMP] = m.ompVersion(name)
-		info.Installed[harnessOpencode] = m.opencodeVersion(name)
-		info.Installed[harnessPi] = m.piVersion(name)
-
 		out = append(out, info)
 	}
 
@@ -306,25 +313,51 @@ func (m Manager) ListPlugins(ctx context.Context) []PluginInfo {
 			IsStandalone:    true,
 			Source:          s.Source,
 			Enabled:         make(map[string]bool),
-			Installed:       make(map[string]string),
+			Installed:       m.installed(name),
 		}
 		for _, h := range s.Harnesses {
 			info.Enabled[h] = true
 		}
-		info.Installed[harnessAntigravity] = m.antigravityVersion(name)
-		info.Installed[harnessClaude] = m.claudeVersion(name)
-		info.Installed[harnessCodex] = m.codexVersion(name)
-		info.Installed[harnessCopilot] = m.copilotVersion(name)
-		info.Installed[harnessOMP] = m.ompVersion(name)
-		info.Installed[harnessOpencode] = m.opencodeVersion(name)
-		info.Installed[harnessPi] = m.piVersion(name)
 		out = append(out, info)
 	}
 
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].Name < out[j].Name
 	})
+	return out, rev
+}
+
+// installed reads the installed version of plugin on every known harness.
+func (m Manager) installed(plugin string) map[string]string {
+	order := DefaultHarnessOrder()
+	out := make(map[string]string, len(order))
+	for _, h := range order {
+		out[h] = m.InstalledVersion(plugin, h)
+	}
 	return out
+}
+
+// InstalledVersion reads the installed version of plugin on harness from local
+// state only; it never fetches the registry remote. It returns "" when the
+// plugin is not installed or the harness is unknown.
+func (m Manager) InstalledVersion(plugin, harness string) string {
+	switch harness {
+	case harnessAntigravity:
+		return m.antigravityVersion(plugin)
+	case harnessClaude:
+		return m.claudeVersion(plugin)
+	case harnessCodex:
+		return m.codexVersion(plugin)
+	case harnessCopilot:
+		return m.copilotVersion(plugin)
+	case harnessOMP:
+		return m.ompVersion(plugin)
+	case harnessOpencode:
+		return m.opencodeVersion(plugin)
+	case harnessPi:
+		return m.piVersion(plugin)
+	}
+	return ""
 }
 
 const statusInstalled = "installed"
@@ -359,24 +392,32 @@ func (m Manager) ompVersion(plugin string) string {
 	return m.ompCacheVersion(ns, plugin)
 }
 
-func (m Manager) ompInstalledPluginsVersion(ns, plugin string) string {
-	file := filepath.Join(m.HomeDir, ".omp", "plugins", "installed_plugins.json")
+// ompInstall is one entry of ~/.omp/plugins/installed_plugins.json.
+type ompInstall struct {
+	InstallPath string `json:"installPath"`
+	Version     string `json:"version"`
+	Enabled     *bool  `json:"enabled"`
+}
+
+// readOMPInstalls returns the oh-my-pi install records keyed by plugin@namespace,
+// or nil when the file is missing or unreadable.
+func readOMPInstalls(homeDir string) map[string][]ompInstall {
+	file := filepath.Join(homeDir, ".omp", "plugins", "installed_plugins.json")
 	data, err := os.ReadFile(filepath.Clean(file))
 	if err != nil {
-		return ""
+		return nil
 	}
 	var reg struct {
-		Plugins map[string][]struct {
-			InstallPath string `json:"installPath"`
-			Version     string `json:"version"`
-			Enabled     *bool  `json:"enabled"`
-		} `json:"plugins"`
+		Plugins map[string][]ompInstall `json:"plugins"`
 	}
 	if err := json.Unmarshal(data, &reg); err != nil {
-		return ""
+		return nil
 	}
-	entries := reg.Plugins[plugin+"@"+ns]
-	for _, e := range entries {
+	return reg.Plugins
+}
+
+func (m Manager) ompInstalledPluginsVersion(ns, plugin string) string {
+	for _, e := range readOMPInstalls(m.HomeDir)[plugin+"@"+ns] {
 		if e.Enabled != nil && !*e.Enabled {
 			continue
 		}
@@ -420,6 +461,8 @@ func (m Manager) ompCacheVersion(ns, plugin string) string {
 	return versions[0]
 }
 
+// findOMPCachePruneCandidates lists superseded oh-my-pi cache versions of the
+// namespace ns, leaving out any directory an install record still points at.
 func findOMPCachePruneCandidates(homeDir, ns string) []PruneCandidate {
 	cacheDir := filepath.Join(homeDir, ".omp", "plugins", "cache", "plugins")
 	entries, err := os.ReadDir(cacheDir)
@@ -447,6 +490,7 @@ func findOMPCachePruneCandidates(homeDir, ns string) []PruneCandidate {
 		pluginNames = append(pluginNames, name)
 	}
 	sort.Strings(pluginNames)
+	inUse := ompInstallPaths(homeDir)
 	var candidates []PruneCandidate
 	for _, plugin := range pluginNames {
 		vers := byPlugin[plugin]
@@ -457,16 +501,33 @@ func findOMPCachePruneCandidates(homeDir, ns string) []PruneCandidate {
 			return CompareVersions(vers[i], vers[j]) > 0
 		})
 		for _, oldVer := range vers[1:] {
+			dir := filepath.Join(cacheDir, prefix+plugin+"___"+oldVer)
+			if slices.ContainsFunc(inUse, func(p string) bool { return sameDir(p, dir) }) {
+				continue
+			}
 			candidates = append(candidates, PruneCandidate{
 				Harness: harnessOMP,
 				Plugin:  plugin,
 				Version: oldVer,
-				Path:    filepath.Join(cacheDir, prefix+plugin+"___"+oldVer),
+				Path:    dir,
 				Reason:  "superseded by " + vers[0],
 			})
 		}
 	}
 	return candidates
+}
+
+// ompInstallPaths lists every install path recorded in installed_plugins.json.
+func ompInstallPaths(homeDir string) []string {
+	var out []string
+	for _, records := range readOMPInstalls(homeDir) {
+		for _, r := range records {
+			if r.InstallPath != "" {
+				out = append(out, r.InstallPath)
+			}
+		}
+	}
+	return out
 }
 
 func newestDirVersion(dir string) string {

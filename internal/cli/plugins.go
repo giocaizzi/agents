@@ -271,21 +271,6 @@ func (d Deps) printUpToDate(st term.Style, plugins, harnesses int, upstreamStale
 	fmt.Fprintf(d.Stdout, "  %s✓%s all %d plugins up to date across %d configured harnesses\n", st.G, st.O, plugins, harnesses)
 }
 
-func (d Deps) pruneCaches(st term.Style, mgr pluginmgmt.Manager, dryRun bool) {
-	candidates, err := mgr.FindPruneCandidates()
-	if err != nil || len(candidates) == 0 {
-		return
-	}
-	if dryRun {
-		fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would prune %d obsolete plugin cache directories\n", st.D, st.O, len(candidates))
-		return
-	}
-	pruned, pErr := mgr.Prune(candidates)
-	if pErr == nil {
-		fmt.Fprintf(d.Stdout, "  %s✓%s pruned %d obsolete plugin cache(s)\n", st.G, st.O, len(pruned))
-	}
-}
-
 func (d Deps) runPluginsPrune(_ context.Context, args []string) int {
 	st := term.NewStyle(d.Stdout, d.Getenv)
 	flags, err := d.parsePluginsFlags("plugins prune", args)

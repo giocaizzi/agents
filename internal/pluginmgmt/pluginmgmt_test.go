@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -475,11 +476,13 @@ func TestListPluginsUpstreamFromGit(t *testing.T) { //nolint:paralleltest // t.S
 		setup     func(t *testing.T) string
 		wantVer   string
 		wantStale bool
+		wantRev   bool // the versions come from a pinned fetched commit
 	}{
 		{
 			name:    "fetched remote tip",
 			setup:   newGitRegistry,
 			wantVer: "1.1.0",
+			wantRev: true,
 		},
 		{
 			name: "unreachable origin falls back to working tree",
@@ -511,7 +514,7 @@ func TestListPluginsUpstreamFromGit(t *testing.T) { //nolint:paralleltest // t.S
 				HomeDir:    t.TempDir(),
 				Plugins:    map[string][]string{"dev-tools": {"claude"}},
 			}
-			list := mgr.ListPlugins(t.Context())
+			list, rev := mgr.Inspect(t.Context())
 			if len(list) != 1 {
 				t.Fatalf("expected 1 plugin, got %d", len(list))
 			}
@@ -521,10 +524,37 @@ func TestListPluginsUpstreamFromGit(t *testing.T) { //nolint:paralleltest // t.S
 			if got := list[0].UpstreamStale; got != tt.wantStale {
 				t.Errorf("UpstreamStale = %v, want %v", got, tt.wantStale)
 			}
+			if pinned := rev != ""; pinned != tt.wantRev {
+				t.Errorf("revision = %q, want pinned %v", rev, tt.wantRev)
+			}
 			// The working tree must never be modified.
 			if got := pluginmgmt.ReadPluginVersion(filepath.Join(dir, "plugins", "dev-tools")); got != "1.0.0" {
 				t.Errorf("working tree version = %q, want 1.0.0", got)
 			}
 		})
+	}
+}
+
+func TestOMPPruneKeepsRecordedInstall(t *testing.T) {
+	t.Parallel()
+	home := t.TempDir()
+	cache := filepath.Join(home, ".omp", "plugins", "cache", "plugins")
+	for _, v := range []string{"1.0.0", "1.1.0"} {
+		if err := os.MkdirAll(filepath.Join(cache, "ns___dev-tools___"+v), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The install record still points at the older version, as after an
+	// upgrade that unpacked 1.1.0 but did not switch to it.
+	installed := `{"plugins":{"dev-tools@ns":[{"installPath":` + strconv.Quote(filepath.Join(cache, "ns___dev-tools___1.0.0")) + `,"version":"1.0.0"}]}}`
+	if err := os.WriteFile(filepath.Join(home, ".omp", "plugins", "installed_plugins.json"), []byte(installed), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cands, err := pluginmgmt.Manager{HomeDir: home, Namespace: "ns"}.FindPruneCandidates()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cands) != 0 {
+		t.Errorf("prune candidates = %+v, want none: the recorded install is in use", cands)
 	}
 }
