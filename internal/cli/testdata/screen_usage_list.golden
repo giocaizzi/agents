@@ -1,0 +1,4 @@
+agents usage list — accounts
+
+  PROVIDER   ACCOUNT         PLAN  HARNESSES  SOURCE  CACHED
+  anthropic  me@example.com  Max   claude     file    12m ago

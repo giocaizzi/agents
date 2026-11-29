@@ -15,16 +15,30 @@ import (
 	usg "github.com/giocaizzi/agents/internal/usage"
 )
 
-const usageCacheFile = "usage.json"
+const (
+	commandUsage   = "usage"
+	usageCacheFile = "usage.json"
+)
 
 func (d Deps) runUsage(ctx context.Context, args []string) int {
 	store := newOSStore(d)
-	return d.runUsageWith(ctx, args, store, newFetcher(store.home))
+	f := newFetcher(store.home)
+	if len(args) > 0 {
+		switch args[0] {
+		case "-h", helpFlag:
+			return d.explicitHelp(ctx, []string{commandUsage})
+		case commandList:
+			return d.runUsageListWith(args[1:], store, f)
+		case commandShow:
+			return d.runUsageShowWith(args[1:], f)
+		}
+	}
+	return d.runUsageWith(ctx, args, store, f)
 }
 
 // runUsageWith is runUsage with the credential store and the fetcher injected.
 func (d Deps) runUsageWith(ctx context.Context, args []string, store provider.Store, f usageFetcher) int {
-	flags := d.newFlags("usage")
+	flags := d.newFlags(commandUsage)
 	only := flags.String("provider", "", "limit the output to one provider id")
 	asJSON := flags.Bool("json", false, "print the report as JSON")
 	if err := flags.Parse(args); err != nil {
@@ -49,7 +63,7 @@ func (d Deps) runUsageWith(ctx context.Context, args []string, store provider.St
 	}
 	if *asJSON {
 		if err := writeJSON(d.Stdout, usageView(snaps, now)); err != nil {
-			return d.fail("usage", err)
+			return d.fail(commandUsage, err)
 		}
 		return 0
 	}
