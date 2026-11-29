@@ -444,9 +444,9 @@ func (p *jsonPatcher) replaceInterior(n *jnode, items []string, child, indent st
 	p.add(from, to, text)
 }
 
-// maskJSON replaces the value of every key that managed rejects with a
-// marker, so a diff of the result shows the structure without the values.
-func maskJSON(src string, managed func(path []string) bool) (string, error) {
+// maskJSON replaces the value of every key for which mask returns a marker
+// with it, so a diff of the result shows the structure without the values.
+func maskJSON(src string, mask func(path []string) string) (string, error) {
 	root, err := parseJSONSpans(src)
 	if err != nil {
 		return "", fmt.Errorf("scan json: %w", err)
@@ -457,11 +457,10 @@ func maskJSON(src string, managed func(path []string) bool) (string, error) {
 		for i := range n.members {
 			m := &n.members[i]
 			p := append(append([]string(nil), path...), m.key)
-			switch {
-			case m.val.kind == '{':
+			if m.val.kind == '{' {
 				walk(&m.val, p)
-			case !managed(p):
-				edits = append(edits, edit{m.val.start, m.val.end, `"` + unmanagedMark + `"`})
+			} else if mk := mask(p); mk != "" {
+				edits = append(edits, edit{m.val.start, m.val.end, `"` + mk + `"`})
 			}
 		}
 	}

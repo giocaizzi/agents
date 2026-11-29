@@ -134,7 +134,7 @@ func renderBody(t apply.Target) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return apply.Redact(body, t.Sensitive), nil
+	return t.Redact(body), nil
 }
 
 // writeRenderBlock prints the decorated header of one target on a terminal.
