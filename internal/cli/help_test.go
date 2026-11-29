@@ -26,7 +26,7 @@ func helpDeps(out, err *bytes.Buffer) Deps {
 
 func TestHelpNodes(t *testing.T) {
 	t.Parallel()
-	paths := []string{"", "check", "render", "apply", "harness", "harness status", "harness install", "harness remove", "config", "config show", "config init", "config schema", "config features", "config edit", "prompt", "prompt edit", "prompt show", "prompt matrix", "prompt check", "mcp", "mcp sync", "mcp add", "models", "models tiers", "models sync", "plugins", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help", "usage list", "usage show", "prompt list", "plugins show", "config list"}
+	paths := []string{"", "check", "render", "apply", "harness", "harness status", "harness install", "harness remove", "config", "config show", "config init", "config schema", "config features", "config edit", "prompt", "prompt edit", "prompt show", "prompt matrix", "prompt check", "mcp", "mcp sync", "mcp add", "models", "models tiers", "models sync", "plugins", "plugins list", "plugins update", "plugins prune", "usage", "doctor", "version", "help", "usage list", "usage show", "prompt list", "plugins show", "config list", "harness list", "harness show"}
 	for _, path := range paths {
 		for _, spelling := range []string{"-h", "--help", "explicit"} {
 			t.Run(path+"/"+spelling, func(t *testing.T) {

@@ -1,0 +1,201 @@
+package cli
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/giocaizzi/agents/internal/apply"
+	"github.com/giocaizzi/agents/internal/config"
+	"github.com/giocaizzi/agents/internal/term"
+)
+
+// harnessTargetDoc is one native file a harness receives, without its content.
+type harnessTargetDoc struct {
+	Path        string `json:"path"`
+	Format      string `json:"format"`
+	ManagedKeys int    `json:"managed_keys"`
+}
+
+// harnessShowDoc is the -json document of harness show <name>, and one entry
+// of the list of harness show.
+type harnessShowDoc struct {
+	Harness config.Harness     `json:"harness"`
+	Config  sectionView        `json:"config"`
+	CLI     harnessStatusRow   `json:"cli"`
+	Targets []harnessTargetDoc `json:"targets"`
+}
+
+// harnessConfigRows are the rows of harness.<name> and the install keys that
+// concern name: install.method.<name> and the install keys not per harness.
+func harnessConfigRows(r *config.Resolved, name config.Harness) ([]sectionRow, error) {
+	rows, err := sectionRows(r, "harness."+string(name), nil)
+	if err != nil {
+		return nil, err
+	}
+	install, err := sectionRows(r, "install", nil)
+	if err != nil {
+		return nil, err
+	}
+	own := "install.method." + string(name)
+	for _, row := range install {
+		if !strings.HasPrefix(row.Key, "install.method.") || row.Key == own {
+			rows = append(rows, row)
+		}
+	}
+	slices.SortFunc(rows, func(a, b sectionRow) int { return strings.Compare(a.Key, b.Key) })
+	return rows, nil
+}
+
+func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
+	const cmd = commandHarness + " " + commandShow
+	fs := d.newFlags(cmd)
+	cf := addConfigFlags(fs)
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return d.parseFailure(fs, err)
+	}
+	if fs.NArg() > 1 {
+		fmt.Fprintf(d.Stderr, "%s: unexpected argument %q\n", cmd, fs.Arg(1))
+		return exitUsage
+	}
+	name := config.Harness(fs.Arg(0))
+	if fs.NArg() == 1 && !name.Valid() {
+		fmt.Fprintf(d.Stderr, "%s: unknown harness %q\n", cmd, fs.Arg(0))
+		return exitUsage
+	}
+	r, err := d.loadConfig(cf)
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
+	rows, err := d.harnessRows(ctx, r)
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
+	plan, err := d.renderPlan(r)
+	for _, w := range plan.Warnings {
+		fmt.Fprintf(d.Stderr, "warning: %s\n", w)
+	}
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
+	docs, err := harnessShowDocs(r, rows, plan.Targets, names(name, fs.NArg(), r))
+	if err != nil {
+		return d.fail(cmd, err)
+	}
+	switch {
+	case fs.NArg() == 1 && *asJSON:
+		err = writeJSON(d.Stdout, docs[0])
+	case fs.NArg() == 1:
+		d.renderHarnessShow(docs[0])
+	case *asJSON:
+		err = writeJSON(d.Stdout, struct {
+			Harnesses []harnessShowDoc `json:"harnesses"`
+		}{nonNil(docs)})
+	default:
+		err = d.renderHarnessSections(r)
+	}
+	if err != nil {
+		return d.fail(cmd, err)
+	}
+	return exitOK
+}
+
+// names is the harness list of a show: the named one, else the selected ones.
+func names(name config.Harness, nargs int, r *config.Resolved) []config.Harness {
+	if nargs == 1 {
+		return []config.Harness{name}
+	}
+	return r.Harnesses
+}
+
+// harnessShowDocs builds the document of each harness in hs.
+func harnessShowDocs(r *config.Resolved, rows []harnessStatusRow, targets []apply.Target, hs []config.Harness) ([]harnessShowDoc, error) {
+	out := make([]harnessShowDoc, 0, len(hs))
+	for _, h := range hs {
+		cfg, err := harnessConfigRows(r, h)
+		if err != nil {
+			return nil, err
+		}
+		i := slices.IndexFunc(rows, func(row harnessStatusRow) bool { return row.Name == h })
+		out = append(out, harnessShowDoc{
+			Harness: h, Config: newSectionView("harness."+string(h), cfg), CLI: rows[i],
+			Targets: harnessTargets(targets, h),
+		})
+	}
+	return out, nil
+}
+
+// renderHarnessSections prints the harness and install config sections of
+// every selected harness.
+func (d Deps) renderHarnessSections(r *config.Resolved) error {
+	harnessRows, err := sectionRows(r, "harness", nil)
+	if err != nil {
+		return err
+	}
+	installRows, err := sectionRows(r, "install", nil)
+	if err != nil {
+		return err
+	}
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	selected := make([]string, len(r.Harnesses))
+	for i, h := range r.Harnesses {
+		selected[i] = string(h)
+	}
+	st.Heading(d.Stdout, commandHarness+" "+commandShow, "", sanitize(strings.Join(selected, ", ")))
+	renderSection(d.Stdout, st, "Harness", harnessRows, "harness")
+	fmt.Fprintln(d.Stdout)
+	renderSection(d.Stdout, st, "Install", installRows, "install")
+	return nil
+}
+
+// harnessTargets lists the native files of harness h in targets, without content.
+func harnessTargets(targets []apply.Target, h config.Harness) []harnessTargetDoc {
+	out := []harnessTargetDoc{}
+	for _, t := range targets {
+		if t.Owner == string(h) {
+			out = append(out, harnessTargetDoc{Path: t.Path, Format: formatName(t.Format), ManagedKeys: len(managedKeys(t))})
+		}
+	}
+	return out
+}
+
+// renderHarnessShow prints the Config, CLI and Native files sections of one harness.
+func (d Deps) renderHarnessShow(doc harnessShowDoc) {
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	w := d.Stdout
+	st.Heading(w, commandHarness+" "+commandShow, string(doc.Harness), "")
+	renderSection(w, st, "Config", doc.Config.Keys, "")
+	fmt.Fprintln(w)
+	st.Section(w, "CLI")
+	dash := func(v string) string {
+		if v = sanitize(v); v == "" {
+			return "—"
+		}
+		return v
+	}
+	st.KV(w, [][2]string{
+		{"selected", doc.CLI.Selected},
+		{"source", dash(doc.CLI.Source)},
+		{"version", dash(doc.CLI.Version)},
+		{"method", dash(doc.CLI.Method)},
+		{"recorded method", dash(doc.CLI.RecordedMethod)},
+		{"path", dash(doc.CLI.Path)},
+	})
+	fmt.Fprintln(w)
+	st.Section(w, "Native files")
+	if len(doc.Targets) == 0 {
+		st.Empty(w, "")
+		return
+	}
+	table := make([][]string, 0, len(doc.Targets))
+	for _, t := range doc.Targets {
+		table = append(table, []string{sanitize(t.Path), t.Format, strconv.Itoa(t.ManagedKeys)})
+	}
+	st.Table(w, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
+}
