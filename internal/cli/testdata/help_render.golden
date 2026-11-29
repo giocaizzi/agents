@@ -5,7 +5,9 @@ USAGE
 
 OPTIONS
   -file string
-    	config file (default: $AGENTS_CONFIG, else the user config.toml); - reads stdin
+    	config file (.toml, .yaml or .yml) (default: $AGENTS_CONFIG, else the user config); - reads stdin
+  -format string
+    	config format for -file -: toml or yaml (default "toml")
   -full
     	print the managed content of each target, not only its keys
   -harness string
