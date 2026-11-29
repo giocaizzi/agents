@@ -73,7 +73,10 @@ func validPathEntries(env Env, e Entry) bool {
 			}
 		}
 	}
-	return !e.PathCleanupReady || (e.Removing && len(e.Paths) == 0 &&
+	if !pathSnapshotMatches(e.PathSnapshot, e) {
+		return false
+	}
+	return !e.PathCleanupReady || (e.Removing && len(e.Paths) == 0 && pathSnapshotMatches(e.PathCleanupBefore, e) &&
 		slices.Equal(removeEntries(e.PathCleanupBefore, e.PathEntries, e.PathOccurrences), e.PathCleanupAfter))
 }
 
@@ -123,6 +126,9 @@ func fingerprint(name string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("identify installation: %w", err)
 	}
+	if !fi.IsDir() && !fi.Mode().IsRegular() && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return "", errors.New("installation object has a special file type")
+	}
 	resolved, err := filepath.EvalSymlinks(name)
 	if err != nil {
 		return "", fmt.Errorf("resolve installation: %w", err)
@@ -136,7 +142,14 @@ func fingerprint(name string) (string, error) {
 	if fi.IsDir() {
 		return hex.EncodeToString(h.Sum(nil)), nil
 	}
-	f, openErr := os.Open(filepath.Clean(resolved))
+	before, statErr := os.Lstat(resolved)
+	if statErr != nil {
+		return "", fmt.Errorf("stat installation target: %w", statErr)
+	}
+	if !before.IsDir() && !before.Mode().IsRegular() {
+		return "", errors.New("installation target has a special file type")
+	}
+	f, openErr := openIdentityTarget(resolved)
 	if openErr != nil {
 		return "", fmt.Errorf("read installation identity: %w", openErr)
 	}
@@ -144,6 +157,9 @@ func fingerprint(name string) (string, error) {
 	target, statErr := f.Stat()
 	if statErr != nil {
 		return "", fmt.Errorf("stat installation identity: %w", statErr)
+	}
+	if (!target.IsDir() && !target.Mode().IsRegular()) || !os.SameFile(before, target) {
+		return "", errors.New("installation target changed before opening")
 	}
 	targetID, idErr := fileIdentity(resolved, target)
 	if idErr != nil {

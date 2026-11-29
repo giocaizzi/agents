@@ -29,6 +29,7 @@ type Status struct {
 	Configured string // method apply would use
 	InState    bool   // the state has an entry
 	Owned      bool   // the entry's ownership check holds
+	Removing   bool   // remaining cleanup exists; not proof of executable presence
 }
 
 // Probe reports the status of every harness, in canonical order. It runs only
@@ -51,16 +52,17 @@ func probeOne(ctx context.Context, ex Executor, env Env, in Inputs, st *State, h
 	path, app := resolve(ex, env, rec)
 	if entry, has := st.Entry(h); has {
 		s.InState, s.Recorded = true, entry.Method
+		s.Removing = entry.Removing
 		s.Owned = owned(ctx, ex, env, rec, entry)
-		if s.Owned && path == "" {
+		if s.Owned && path == "" && !s.Removing {
 			path = entry.Binary
 		}
 	}
 	switch {
-	case s.Owned:
-		s.Source = SourceAgents
 	case path == "":
 		return s
+	case s.Owned:
+		s.Source = SourceAgents
 	case app:
 		s.Source = SourceApp
 	default:
@@ -177,7 +179,7 @@ func ownedPathEntries(ex Executor, e Entry) bool {
 	if e.PathCleanupReady {
 		return slices.Equal(cur, e.PathCleanupBefore) || slices.Equal(cur, e.PathCleanupAfter)
 	}
-	return pathTotalsMatch(cur, e)
+	return pathSnapshotMatches(cur, e)
 }
 
 func pathTotalsMatch(cur []string, e Entry) bool {
@@ -190,6 +192,25 @@ func pathTotalsMatch(cur []string, e Entry) bool {
 		}
 		if count != e.PathTotals[i] {
 			return false
+		}
+	}
+	return true
+}
+
+// A duplicate occurrence has no individual identity: only an unchanged full
+// snapshot proves its position. For unique entries, an unchanged snapshot
+// prefix permits later unrelated appends without inferring shifted ownership.
+func pathSnapshotMatches(cur []string, e Entry) bool {
+	if len(e.PathEntries) == 0 {
+		return true
+	}
+	if len(e.PathSnapshot) == 0 || len(cur) < len(e.PathSnapshot) ||
+		!slices.Equal(cur[:len(e.PathSnapshot)], e.PathSnapshot) || !pathTotalsMatch(cur, e) {
+		return false
+	}
+	for _, total := range e.PathTotals {
+		if total > 1 {
+			return slices.Equal(cur, e.PathSnapshot)
 		}
 	}
 	return true

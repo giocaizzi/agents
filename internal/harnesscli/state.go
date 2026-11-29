@@ -38,6 +38,7 @@ type Entry struct {
 	PathCleanupReady  bool              `json:"path_cleanup_ready,omitempty"`
 	PathOccurrences   []int             `json:"path_occurrences,omitempty"`
 	PathTotals        []int             `json:"path_totals,omitempty"`
+	PathSnapshot      []string          `json:"path_snapshot,omitempty"`
 }
 
 // State is install.json. It remembers the bytes it was loaded from so that a

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"syscall"
 )
 
@@ -15,6 +17,14 @@ func fileIdentity(_ string, fi fs.FileInfo) (string, error) {
 		return "", errors.New("installation file identity is unavailable")
 	}
 	return fmt.Sprintf("%d/%d", st.Dev, st.Ino), nil
+}
+
+func openIdentityTarget(name string) (*os.File, error) {
+	f, err := os.OpenFile(filepath.Clean(name), os.O_RDONLY|syscall.O_NONBLOCK|syscall.O_NOFOLLOW, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open installation target without following links: %w", err)
+	}
+	return f, nil
 }
 
 // readUserPath has nothing to read outside windows: the user PATH there is a

@@ -76,6 +76,10 @@ func PlanApply(in Inputs, probes []Status, st *State) ([]Action, []finding.Findi
 	)
 	for _, h := range dedupe(in.Selected) {
 		s := statusOf(probes, h)
+		if s.Removing {
+			out = append(out, pendingRemoval(h))
+			continue
+		}
 		if s.InState && !s.Owned {
 			actions = append(actions, Action{Kind: KindForget, Harness: h, Method: s.Recorded})
 		}
@@ -136,6 +140,10 @@ func PlanInstall(in Inputs, probes []Status, names []config.Harness, method stri
 			continue
 		}
 		s := statusOf(probes, h)
+		if s.Removing {
+			out = append(out, pendingRemoval(h))
+			continue
+		}
 		if s.InState && !s.Owned {
 			actions = append(actions, Action{Kind: KindForget, Harness: h, Method: s.Recorded})
 		}
@@ -182,6 +190,10 @@ func PlanRemove(probes []Status, names []config.Harness) ([]Action, []finding.Fi
 		}
 	}
 	return actions, out
+}
+
+func pendingRemoval(h config.Harness) finding.Finding {
+	return finding.New(string(h), "removal is unfinished; run agents harness remove %s before installing", h)
 }
 
 func checkName(h config.Harness) *finding.Finding {

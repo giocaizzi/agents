@@ -102,6 +102,9 @@ func (r *runner) forget(h config.Harness) error {
 }
 
 func (r *runner) install(ctx context.Context, a Action, res *Result) error {
+	if entry, ok := r.st.Entry(a.Harness); ok && entry.Removing {
+		return errors.New(pendingRemoval(a.Harness).Message)
+	}
 	rec, err := r.recipe(a.Harness)
 	if err != nil {
 		return err
@@ -223,6 +226,7 @@ func (r *runner) installNative(ctx context.Context, rec Recipe) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	e.PathSnapshot = userAfter
 	if !validNative(r.env, rec, e) {
 		return Entry{}, errors.New("installer produced paths outside the recipe boundary")
 	}
@@ -398,8 +402,8 @@ func (r *runner) removeUserPath(h config.Harness, entry Entry) error {
 		return err
 	}
 	if !entry.PathCleanupReady {
-		if !pathTotalsMatch(cur, entry) {
-			return errors.New("user PATH occurrence counts changed during removal")
+		if !pathSnapshotMatches(cur, entry) {
+			return errors.New("user PATH snapshot changed during removal")
 		}
 		entry.PathCleanupBefore = cur
 		entry.PathCleanupAfter = removeEntries(cur, entry.PathEntries, entry.PathOccurrences)

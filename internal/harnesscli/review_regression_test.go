@@ -151,6 +151,7 @@ func TestReviewWindowsPathOwnership(t *testing.T) {
 		userEntry := added + `\.`
 		e.PathEntries = []string{added}
 		e.PathOccurrences, e.PathTotals = []int{1}, []int{1}
+		e.PathSnapshot = []string{`C:\Tools`, added}
 		st.Harnesses["omp"] = e
 		f.userPath = []string{`C:\Tools`, added, userEntry, ""}
 		res := reviewRemove(t, f, in, st, config.OMP)
@@ -166,6 +167,7 @@ func TestReviewWindowsPathOwnership(t *testing.T) {
 		added := in.Env().Expand("~/AppData/Local/omp")
 		e.PathEntries = []string{added}
 		e.PathOccurrences, e.PathTotals = []int{1}, []int{1}
+		e.PathSnapshot = []string{`C:\Tools`, added}
 		st.Harnesses["omp"] = e
 		f.userPath = []string{`C:\Tools`, added}
 		res := reviewRemove(t, f, in, st, config.OMP)

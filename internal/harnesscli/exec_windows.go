@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
 	"unsafe"
 
@@ -30,6 +31,23 @@ func fileIdentity(name string, _ fs.FileInfo) (string, error) {
 		return "", fmt.Errorf("read installation identity: %w", err)
 	}
 	return fmt.Sprintf("%d/%d/%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+}
+
+func openIdentityTarget(name string) (*os.File, error) {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return nil, fmt.Errorf("encode installation target: %w", err)
+	}
+	h, err := windows.CreateFile(p, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return nil, fmt.Errorf("open installation target without following links: %w", err)
+	}
+	typ, err := windows.GetFileType(h)
+	if err != nil || typ != windows.FILE_TYPE_DISK {
+		_ = windows.CloseHandle(h)
+		return nil, errors.New("installation target is not a disk file")
+	}
+	return os.NewFile(uintptr(h), name), nil
 }
 
 // readUserPath returns the entries of HKCU\Environment\Path (empty when unset).

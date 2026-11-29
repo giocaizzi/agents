@@ -150,6 +150,7 @@ func TestPathCleanupRetryAfterStateConflict(t *testing.T) {
 	added := in.Env().Expand("~/AppData/Local/omp")
 	e.PathEntries = []string{added}
 	e.PathOccurrences, e.PathTotals = []int{2}, []int{2}
+	e.PathSnapshot = []string{"", added, added, ""}
 	st.Harnesses["omp"] = e
 	f.userPath = []string{"", added, added, ""}
 	res := reviewRemove(t, f, in, st, config.OMP)
@@ -238,10 +239,75 @@ func TestAmbiguousPathOccurrenceIsDrift(t *testing.T) {
 	e := recordNative(t, f, st, in.Env(), config.OMP)
 	added := in.Env().Expand("~/AppData/Local/omp")
 	e.PathEntries, e.PathOccurrences, e.PathTotals = []string{added}, []int{1}, []int{1}
+	e.PathSnapshot = []string{added}
 	st.Harnesses["omp"] = e
 	f.userPath = []string{added, "user", added}
 	res := reviewRemove(t, f, in, st, config.OMP)
 	if len(res) != 1 || res[0].Word != WordDrift || len(f.removed)+len(f.setUserPath) != 0 {
 		t.Fatalf("ambiguous occurrence changed installation: %+v removed=%v writes=%v", res, f.removed, f.setUserPath)
+	}
+}
+
+func TestPathSnapshotOwnershipProof(t *testing.T) {
+	t.Parallel()
+	const owned = `C:\owned`
+	for _, tc := range []struct {
+		name     string
+		snapshot []string
+		current  []string
+		total    int
+		want     bool
+	}{
+		{"duplicate unchanged", []string{owned, "tools", owned}, []string{owned, "tools", owned}, 2, true},
+		{"duplicate appended", []string{owned, "tools", owned}, []string{owned, "tools", owned, "later"}, 2, false},
+		{"duplicate replaced equal count", []string{owned, "tools", owned}, []string{"tools", owned, "later", owned}, 2, false},
+		{"unique unchanged prefix", []string{"tools", owned}, []string{"tools", owned, "later", ""}, 1, true},
+		{"unique shifted", []string{"tools", owned}, []string{"tools", "later", owned}, 1, false},
+		{"missing snapshot", nil, []string{"tools", owned}, 1, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			e := Entry{PathEntries: []string{owned}, PathTotals: []int{tc.total}, PathSnapshot: tc.snapshot}
+			if got := pathSnapshotMatches(tc.current, e); got != tc.want {
+				t.Errorf("snapshot proof=%v want=%v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestPendingRemovalRecoveryBeforeInstall(t *testing.T) {
+	t.Parallel()
+	f := &reviewPathEx{fakeEx: newFake(t), failSet: true}
+	st, in := newState(t), testInputs(Windows, config.OMP)
+	e := recordNative(t, f.fakeEx, st, in.Env(), config.OMP)
+	added := in.Env().Expand("~/AppData/Local/omp")
+	e.PathEntries, e.PathOccurrences, e.PathTotals = []string{added}, []int{1}, []int{1}
+	e.PathSnapshot = []string{`C:\Tools`, added}
+	st.Harnesses["omp"] = e
+	f.userPath = slices.Clone(e.PathSnapshot)
+	if res := reviewRemove(t, f, in, st, config.OMP); len(res) != 1 || res[0].Word != WordError {
+		t.Fatalf("first removal=%+v", res)
+	}
+	clear(f.bins)
+	res := Run(t.Context(), f, in, st, []Action{{Kind: KindInstall, Harness: config.OMP, Method: config.MethodNative}}, false, io.Discard)
+	if len(res) != 1 || res[0].Word != WordError || len(f.runs) != 0 {
+		t.Fatalf("raw install overwrote pending cleanup: %+v runs=%v", res, f.runs)
+	}
+	f.failSet = false
+	if finish := reviewRemove(t, f, in, st, config.OMP); len(finish) != 1 || finish[0].Word != WordRemove {
+		t.Fatalf("finish removal=%+v", finish)
+	}
+	rec, _ := RecipeFor(config.OMP, Windows)
+	f.onRun = func([]string) {
+		f.nativeEffect(rec, in.Env())
+		f.userPath = append(f.userPath, added)
+	}
+	actions, findings := PlanInstall(in, Probe(t.Context(), f, in, st), []config.Harness{config.OMP}, "")
+	if len(findings) != 0 || len(actions) != 1 || actions[0].Kind != KindInstall {
+		t.Fatalf("install after cleanup: actions=%v findings=%v", actions, findings)
+	}
+	res = Run(t.Context(), f, in, st, actions, false, io.Discard)
+	if len(res) != 1 || res[0].Word != WordInstall || !exists(f, e.Binary) {
+		t.Fatalf("reinstall=%+v", res)
 	}
 }
