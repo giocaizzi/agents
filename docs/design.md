@@ -43,7 +43,7 @@ State is saved atomically after each completed action and refuses to overwrite a
 
 ### Doctor fixes only single candidates, never silently
 
-`doctor -fix` is the one place agents edits a config it did not create, so it is narrow. It applies only a finding with exactly one suggested value for one key; with several candidates the choice is the user's and the finding is listed, not guessed. Every fix is shown as a diff and confirmed per key, and without a terminal nothing is written. The edit keeps comments and layout, targets the file the key's origin names, and is not recorded in the apply manifest: the file stays the user's, so apply never treats the key as managed.
+`doctor -fix` is the one place agents edits a config it did not create, so it is narrow. It applies only a finding with exactly one suggested value for one key; with several candidates the choice is the user's and the finding is listed, not guessed. Every fix is shown as a diff and confirmed per key (`-yes` confirms them all, diffs still shown), and without a terminal and without `-yes` nothing is written. The edit keeps comments and layout, targets the file the key's origin names, and is not recorded in the apply manifest: the file stays the user's, so apply never treats the key as managed.
 
 ### Project config is not read
 

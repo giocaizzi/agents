@@ -208,7 +208,7 @@ func (d Deps) fixInteractive() bool {
 // doctorFix is doctor -fix: the report, then each single-candidate fix as a
 // diff and a confirmation, then what is left. Diffs and prompts go to stderr
 // in -json mode so stdout holds only the document.
-func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *configFlags) int {
+func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry, yes bool, cf *configFlags) int {
 	note := func(format string, a ...any) {
 		if !quiet {
 			fmt.Fprintf(d.Stderr, format, a...)
@@ -235,7 +235,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 		p, skip := prepareFix(state.res, fx)
 		if skip == "" {
 			fmt.Fprintf(shown, "\n%s", apply.DiffKey(p.site.file, fixFormat(p.site.file), p.site.path, p.oldText, p.new))
-			skip = d.confirmFix(in, fx, p, dry, interactive)
+			skip = d.confirmFix(in, fx, p, dry, yes, interactive)
 		}
 		if skip != "" {
 			rep.Skipped = append(rep.Skipped, skipView{fx.key, skip})
@@ -268,19 +268,21 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 	return 0
 }
 
-// confirmFix asks whether to write p and writes it; the result is the reason
-// it was not written, "" when it was.
-func (d Deps) confirmFix(in *bufio.Reader, fx fix, p pendingFix, dry, interactive bool) string {
+// confirmFix asks whether to write p (yes skips the question) and writes it;
+// the result is the reason it was not written, "" when it was.
+func (d Deps) confirmFix(in *bufio.Reader, fx fix, p pendingFix, dry, yes, interactive bool) string {
 	switch {
 	case dry:
 		return reasonDryRun
+	case yes:
 	case !interactive:
 		return reasonNoTTY
-	}
-	fmt.Fprintf(d.Stderr, "set %s to %s; apply? [y/N] ", fx.key, fx.to)
-	line, _ := in.ReadString('\n')
-	if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != answerYes {
-		return reasonDeclined
+	default:
+		fmt.Fprintf(d.Stderr, "set %s to %s; apply? [y/N] ", fx.key, fx.to)
+		line, _ := in.ReadString('\n')
+		if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != answerYes {
+			return reasonDeclined
+		}
 	}
 	if err := apply.WriteFile(p.site.file, []byte(p.new), p.mode); err != nil {
 		return err.Error()
