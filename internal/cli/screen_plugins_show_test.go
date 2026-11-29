@@ -132,3 +132,14 @@ func TestPluginsShowUnknown(t *testing.T) {
 		t.Errorf("stderr lacks the hint: %s", errOut)
 	}
 }
+
+// TestPluginsShowTooManyNames: extra positional arguments are a usage error,
+// as for mcp show.
+func TestPluginsShowTooManyNames(t *testing.T) {
+	t.Parallel()
+	e := showEnv(t)
+	code, out, errOut := e.show(t, "a", "b")
+	if code != 2 || out != "" || !strings.Contains(errOut, "at most one plugin name") {
+		t.Fatalf("code = %d, stdout %q, stderr %q", code, out, errOut)
+	}
+}

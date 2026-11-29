@@ -48,7 +48,7 @@ func (d Deps) pluginsShow(ctx context.Context, args []string, run runner, now fu
 		return d.flagFail(err)
 	}
 	if len(flags.args) > 1 {
-		return d.fail(cmd, fmt.Errorf("expected at most one plugin name, got %d", len(flags.args)))
+		return d.failCode(cmd, fmt.Errorf("takes at most one plugin name, got %d", len(flags.args)), exitUsage)
 	}
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
