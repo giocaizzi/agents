@@ -19,9 +19,9 @@ const tierCol = 9
 // With limit > 0 it is the quiet report instead: only the loud lines, at most
 // limit of them, then a dim line counting the rest.
 func renderDoctor(w io.Writer, st term.Style, findings []doctor.Finding, meta string, limit int) {
-	fmt.Fprintf(w, "%sagents doctor — models, accounts and capacity%s   %s%s%s\n\n", st.B, st.O, st.D, sanitize(meta), st.O)
+	st.Heading(w, "doctor", "models, accounts and capacity", sanitize(meta))
 	if len(findings) == 0 {
-		fmt.Fprintf(w, "  %s✓%s nothing to report\n", st.G, st.O)
+		st.Empty(w, "nothing to report")
 		return
 	}
 
@@ -237,7 +237,7 @@ func sameFindings(a, b []doctor.Finding) bool {
 func marker(st term.Style, l doctor.Level) string {
 	switch l {
 	case doctor.LevelWarn:
-		return st.Y + "!" + st.O
+		return st.Glyph(term.Warn)
 	case doctor.LevelSuggest:
 		return st.G + "↑" + st.O
 	case doctor.LevelInfo:
