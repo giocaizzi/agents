@@ -3,12 +3,14 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/giocaizzi/agents/internal/config"
+	"github.com/giocaizzi/agents/internal/finding"
 	"github.com/giocaizzi/agents/internal/term"
 )
 
@@ -29,12 +31,14 @@ func (d Deps) runConfig(ctx context.Context, args []string) int {
 		return d.runConfigShow(rest)
 	case commandInit:
 		return d.runInit(ctx, rest)
+	case commandEdit:
+		return d.runConfigEdit(ctx, rest)
 	case commandSchema:
 		return d.runSchema(ctx, rest)
 	case commandFeatures:
 		return d.runFeatures(ctx, rest)
 	default:
-		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, init, schema, features)\n\n", subcmd)
+		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, init, edit, schema, features)\n\n", subcmd)
 		d.printHelp(d.Stderr, commandConfig, nil)
 		return exitUsage
 	}
@@ -77,6 +81,72 @@ func (d Deps) runConfigShow(args []string) int {
 	}
 	fmt.Fprint(d.Stdout, out)
 	return exitOK
+}
+
+// runConfigEdit opens the active config file in $VISUAL, else $EDITOR, then
+// runs the validation of check on it. The file is never rewritten by agents.
+func (d Deps) runConfigEdit(ctx context.Context, args []string) int {
+	const cmd = commandConfig + " " + commandEdit
+	fs := d.newFlags(cmd)
+	cf := addConfigFlags(fs)
+	if err := fs.Parse(args); err != nil {
+		return d.parseFailure(fs, err)
+	}
+	if cf.file == stdinPath {
+		return d.fail(cmd, errors.New("cannot edit stdin; pass a file path"))
+	}
+	opts := config.Options{Getenv: d.Getenv, GOOS: d.GOOS, Home: d.home(), ConfigPath: cf.file}
+	path, err := config.File(opts)
+	if err != nil {
+		return d.fail(cmd, err)
+	}
+	if path == "" {
+		return d.fail(cmd, errors.New("no config file; run agents config init"))
+	}
+	editor := d.Getenv("VISUAL")
+	if strings.TrimSpace(editor) == "" {
+		editor = d.Getenv("EDITOR")
+	}
+	argv := editorArgv(editor, path)
+	if argv == nil {
+		return d.fail(cmd, errors.New("set $VISUAL or $EDITOR"))
+	}
+	if err = d.launchEditor(ctx, argv); err != nil {
+		return d.fail(cmd, fmt.Errorf("run %s: %w", argv[0], err))
+	}
+	// Validate the file just edited: the same path, whatever the editor did.
+	cf.file = path
+	r, err := d.loadConfig(cf)
+	if err != nil {
+		return d.fail(cmd, err)
+	}
+	findings := d.editFindings(ctx, r)
+	renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, cmd, path, "config ok", 0)
+	if finding.HasErrors(findings) {
+		return exitFindings
+	}
+	return exitOK
+}
+
+// editFindings is the validation of agents check without -live and -v.
+func (d Deps) editFindings(ctx context.Context, r *config.Resolved) []finding.Finding {
+	findings := d.validate(r)
+	findings = append(findings, d.installFindings(ctx, r)...)
+	findings = append(findings, d.pluginFindings(ctx, r)...)
+	findings = append(findings, d.modelFindings(r)...)
+	findings = append(findings, d.featureFindings(r, false)...)
+	plan, err := d.renderPlan(r)
+	if err != nil {
+		findings = append(findings, finding.New("render", "%v", err))
+	}
+	for _, w := range plan.Warnings {
+		findings = append(findings, finding.Warn("render", "%s", w))
+	}
+	for _, n := range plan.Notes {
+		findings = append(findings, finding.Note("render", "%s", n))
+	}
+	sortFindings(findings)
+	return findings
 }
 
 // renderConfigShow is the TTY screen of config show: a heading, the inputs of
