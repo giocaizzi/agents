@@ -49,8 +49,7 @@ var (
 		"check": "U6", "render": "U4", "apply": "U4",
 		"config": "U6", "config show": "U6", "config init": "U6", "config features": "U6",
 		"prompt show": "U6", "prompt matrix": "U6", "prompt check": "U6",
-		"mcp sync": "U4", "mcp add": "U4",
-		"plugins": "U5", "plugins list": "U5", "plugins update": "U5", "plugins prune": "U5", "version": "U6",
+		"mcp sync": "U4", "mcp add": "U4", "version": "U6",
 	}
 	screenRaw = map[string]string{
 		"config schema": "raw JSON schema by design",
