@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giocaizzi/agents/internal/catalog"
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/doctor"
 	"github.com/giocaizzi/agents/internal/term"
@@ -100,7 +101,7 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 		if quiet {
 			limit = quietLines
 		}
-		renderDoctor(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit)
+		renderDoctorKinds(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit, st.kinds)
 	}
 	return r
 }
@@ -110,7 +111,8 @@ type doctorState struct {
 	res      *config.Resolved
 	settings []doctor.Setting
 	findings []doctor.Finding
-	meta     string // the dim text after the title
+	meta     string            // the dim text after the title
+	kinds    map[string]string // provider kind label of each checked harness
 }
 
 // doctorCompute loads the inputs and runs the checks; note reports what it
@@ -161,7 +163,10 @@ func (d Deps) doctorCompute(now func() time.Time, note func(string, ...any), cf 
 		HaveUsage: haveUsage,
 		Now:       at,
 	})
-	return &doctorState{res: cfg, settings: settings, findings: findings, meta: meta}, nil
+	if slices.Contains(harnesses, harnessOMP) {
+		findings = append(findings, ompRoleFindings(cat, ompRoleRows(cfg))...)
+	}
+	return &doctorState{res: cfg, settings: settings, findings: findings, meta: meta, kinds: kindLabels(cat, &cfg.Config, harnesses)}, nil
 }
 
 // writeDoctorJSON writes {"findings": [...]}, an empty list as [].
@@ -207,4 +212,54 @@ func orderHarnesses(hs []string) []string {
 		return strings.Compare(a, b)
 	})
 	return out
+}
+
+// The roles that inherit default and are priced like it.
+const (
+	ompRoleSmol   = "smol"
+	ompRoleCommit = "commit"
+)
+
+// ompRoleFindings are the OMP role findings: one info finding listing the
+// unset roles, which fall back, and a warning when smol or commit is unset
+// while default is a model the catalog prices above the median, since they
+// inherit it.
+func ompRoleFindings(cat catalog.Catalog, roles []ompRole) []doctor.Finding {
+	var unset []string
+	var def string
+	for _, r := range roles {
+		switch {
+		case r.Role == "default":
+			def = r.Value
+		case r.Value == "":
+			unset = append(unset, r.Role)
+		}
+	}
+	if len(unset) == 0 {
+		return nil
+	}
+	out := make([]doctor.Finding, 1, 2)
+	out[0] = doctor.Finding{
+		Level: doctor.LevelInfo, Kind: doctor.KindOMPRoles, Harness: harnessOMP,
+		Text: "omp roles unset, so they fall back: " + strings.Join(unset, ", "),
+		Fix:  "agents harness show omp",
+	}
+	id, _, ok := doctor.LookupModel(cat, def)
+	if def == "" || !ok || !doctor.AboveMedianPrice(cat, id) {
+		return out
+	}
+	var inherit []string
+	for _, r := range []string{ompRoleSmol, ompRoleCommit} {
+		if slices.Contains(unset, r) {
+			inherit = append(inherit, r)
+		}
+	}
+	if len(inherit) == 0 {
+		return out
+	}
+	return append(out, doctor.Finding{
+		Level: doctor.LevelWarn, Kind: doctor.KindOMPRoles, Harness: harnessOMP,
+		Text: fmt.Sprintf("omp %s unset: they inherit default %s, priced above the catalog median", strings.Join(inherit, " and "), def),
+		Fix:  "set a cheaper smol model in omp",
+	})
 }

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/giocaizzi/agents/internal/catalog"
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/finding"
 	"github.com/giocaizzi/agents/internal/harnesscli"
@@ -53,6 +54,7 @@ const selectedDetected = "detected"
 
 type harnessStatusRow struct {
 	Name           config.Harness `json:"name"`
+	Provider       string         `json:"provider"`
 	Selected       string         `json:"selected"`
 	Installable    bool           `json:"installable"`
 	Source         string         `json:"source"`
@@ -62,12 +64,23 @@ type harnessStatusRow struct {
 	RecordedMethod string         `json:"recorded_method"`
 }
 
+// catalogOrEmpty is the model catalog, or an empty one when it cannot be
+// loaded: provider kinds then rest on the "<provider>/" prefixes alone.
+func (d Deps) catalogOrEmpty(r *config.Resolved) catalog.Catalog {
+	c, _, err := d.loadCatalog(r, "", false)
+	if err != nil {
+		return catalog.Catalog{}
+	}
+	return c
+}
+
 // harnessRows probes every harness and returns its status row, in canonical order.
 func (d Deps) harnessRows(ctx context.Context, r *config.Resolved) ([]harnessStatusRow, error) {
 	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {
 		return nil, err
 	}
+	cat := d.catalogOrEmpty(r)
 	rows := make([]harnessStatusRow, 0, len(config.All()))
 	for _, s := range harnesscli.Probe(ctx, d.Installer, d.installInputs(r), st) {
 		selected := "no"
@@ -78,7 +91,7 @@ func (d Deps) harnessRows(ctx context.Context, r *config.Resolved) ([]harnessSta
 			}
 		}
 		rows = append(rows, harnessStatusRow{
-			Name: s.Harness, Selected: selected, Installable: harnesscli.Installable(s.Harness),
+			Name: s.Harness, Provider: harnessProviderKind(cat, &r.Config, s.Harness).Label(), Selected: selected, Installable: harnesscli.Installable(s.Harness),
 			Source: s.Source, Path: s.Path, Version: s.Version, Method: s.Configured, RecordedMethod: s.Recorded,
 		})
 	}
@@ -127,7 +140,7 @@ func (d Deps) renderHarnessStatus(rows []harnessStatusRow) {
 	showRecorded := slices.ContainsFunc(rows, func(r harnessStatusRow) bool {
 		return r.RecordedMethod != "" && r.RecordedMethod != r.Method
 	})
-	header := []string{"HARNESS", "SELECTED", "SOURCE", "VERSION", "METHOD"}
+	header := []string{"HARNESS", "PROVIDER", "SELECTED", "SOURCE", "VERSION", "METHOD"}
 	if showRecorded {
 		header = append(header, "RECORDED_METHOD")
 	}
@@ -152,7 +165,7 @@ func (d Deps) renderHarnessStatus(rows []harnessStatusRow) {
 				mark += " detected"
 			}
 		}
-		cells := []string{cell(string(r.Name)), mark, cell(r.Source), cell(r.Version), cell(r.Method)}
+		cells := []string{cell(string(r.Name)), cell(r.Provider), mark, cell(r.Source), cell(r.Version), cell(r.Method)}
 		if showRecorded {
 			cells = append(cells, cell(r.RecordedMethod))
 		}

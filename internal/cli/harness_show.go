@@ -3,11 +3,13 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/giocaizzi/agents/internal/apply"
+	"github.com/giocaizzi/agents/internal/catalog"
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/term"
 )
@@ -22,10 +24,13 @@ type harnessTargetDoc struct {
 // harnessShowDoc is the -json document of harness show <name>, and one entry
 // of the list of harness show.
 type harnessShowDoc struct {
-	Harness config.Harness     `json:"harness"`
-	Config  sectionView        `json:"config"`
-	CLI     harnessStatusRow   `json:"cli"`
-	Targets []harnessTargetDoc `json:"targets"`
+	Harness      config.Harness     `json:"harness"`
+	ProviderKind string             `json:"provider_kind"`
+	Providers    []string           `json:"providers"`
+	Config       sectionView        `json:"config"`
+	CLI          harnessStatusRow   `json:"cli"`
+	Targets      []harnessTargetDoc `json:"targets"`
+	OMPRoles     []ompRole          `json:"omp_roles"`
 }
 
 // harnessConfigRows are the rows of harness.<name> and the install keys that
@@ -84,7 +89,7 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 		fmt.Fprintln(d.Stderr, err)
 		return exitFindings
 	}
-	docs, err := harnessShowDocs(r, rows, plan.Targets, names(name, fs.NArg(), r))
+	docs, err := harnessShowDocs(r, d.catalogOrEmpty(r), rows, plan.Targets, names(name, fs.NArg(), r))
 	if err != nil {
 		return d.fail(cmd, err)
 	}
@@ -115,7 +120,7 @@ func names(name config.Harness, nargs int, r *config.Resolved) []config.Harness 
 }
 
 // harnessShowDocs builds the document of each harness in hs.
-func harnessShowDocs(r *config.Resolved, rows []harnessStatusRow, targets []apply.Target, hs []config.Harness) ([]harnessShowDoc, error) {
+func harnessShowDocs(r *config.Resolved, cat catalog.Catalog, rows []harnessStatusRow, targets []apply.Target, hs []config.Harness) ([]harnessShowDoc, error) {
 	out := make([]harnessShowDoc, 0, len(hs))
 	for _, h := range hs {
 		cfg, err := harnessConfigRows(r, h)
@@ -123,10 +128,16 @@ func harnessShowDocs(r *config.Resolved, rows []harnessStatusRow, targets []appl
 			return nil, err
 		}
 		i := slices.IndexFunc(rows, func(row harnessStatusRow) bool { return row.Name == h })
-		out = append(out, harnessShowDoc{
-			Harness: h, Config: newSectionView("harness."+string(h), cfg), CLI: rows[i],
-			Targets: harnessTargets(targets, h),
-		})
+		kind := harnessProviderKind(cat, &r.Config, h)
+		doc := harnessShowDoc{
+			Harness: h, ProviderKind: kind.Kind, Providers: kind.Providers,
+			Config: newSectionView("harness."+string(h), cfg), CLI: rows[i],
+			Targets: harnessTargets(targets, h), OMPRoles: []ompRole{},
+		}
+		if h == config.OMP {
+			doc.OMPRoles = ompRoleRows(r)
+		}
+		out = append(out, doc)
 	}
 	return out, nil
 }
@@ -180,6 +191,7 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 		return v
 	}
 	st.KV(w, [][2]string{
+		{"provider", doc.CLI.Provider},
 		{"selected", doc.CLI.Selected},
 		{kvSource, dash(doc.CLI.Source)},
 		{"version", dash(doc.CLI.Version)},
@@ -191,11 +203,37 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 	st.Section(w, "Native files")
 	if len(doc.Targets) == 0 {
 		st.Empty(w, "")
-		return
+	} else {
+		table := make([][]string, 0, len(doc.Targets))
+		for _, t := range doc.Targets {
+			table = append(table, []string{sanitize(t.Path), t.Format, strconv.Itoa(t.ManagedKeys)})
+		}
+		st.Table(w, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
 	}
-	table := make([][]string, 0, len(doc.Targets))
-	for _, t := range doc.Targets {
-		table = append(table, []string{sanitize(t.Path), t.Format, strconv.Itoa(t.ManagedKeys)})
+	if len(doc.OMPRoles) > 0 {
+		fmt.Fprintln(w)
+		renderOMPRoles(w, st, doc.OMPRoles)
 	}
-	st.Table(w, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
+}
+
+// renderOMPRoles prints the OMP roles section of harness show omp.
+func renderOMPRoles(w io.Writer, st term.Style, roles []ompRole) {
+	st.Section(w, "OMP roles")
+	rows := make([][]string, len(roles))
+	for i, o := range roles {
+		value := st.D + "unset" + st.O
+		if o.Value != "" {
+			value = sanitize(o.Value)
+		}
+		note := o.Note
+		if note != "" {
+			note = st.D + note + st.O
+		}
+		rows[i] = []string{st.M + o.Role + st.O, value, o.FallsBackTo, note}
+	}
+	var b strings.Builder
+	st.Table(&b, []string{"ROLE", "VALUE", "FALLS BACK TO", "NOTE"}, rows)
+	for line := range strings.Lines(b.String()) {
+		fmt.Fprint(w, "  "+line)
+	}
 }

@@ -182,14 +182,14 @@ func TestHarnessStatusJSONGolden(t *testing.T) {
 	seedInstallState(t, e, config.Claude)
 	p := e.writeConfig(t, claudeConfig)
 	const golden = `{"harnesses":[
-{"name":"claude","selected":"yes","installable":true,"source":"agents","path":"/tools/claude","version":"1.2.3","method":"native","recorded_method":"npm"},
-{"name":"copilot","selected":"no","installable":true,"source":"user","path":"/tools/copilot","version":"1.2.3","method":"native","recorded_method":""},
-{"name":"vscode","selected":"no","installable":false,"source":"missing","path":"","version":"","method":"none","recorded_method":""},
-{"name":"codex","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
-{"name":"opencode","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
-{"name":"pi","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"npm","recorded_method":""},
-{"name":"omp","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
-{"name":"antigravity","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""}]}`
+{"name":"claude","provider":"single","selected":"yes","installable":true,"source":"agents","path":"/tools/claude","version":"1.2.3","method":"native","recorded_method":"npm"},
+{"name":"copilot","provider":"single","selected":"no","installable":true,"source":"user","path":"/tools/copilot","version":"1.2.3","method":"native","recorded_method":""},
+{"name":"vscode","provider":"single","selected":"no","installable":false,"source":"missing","path":"","version":"","method":"none","recorded_method":""},
+{"name":"codex","provider":"single","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
+{"name":"opencode","provider":"mixed","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
+{"name":"pi","provider":"mixed","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"npm","recorded_method":""},
+{"name":"omp","provider":"mixed","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""},
+{"name":"antigravity","provider":"single","selected":"no","installable":true,"source":"missing","path":"","version":"","method":"native","recorded_method":""}]}`
 	for _, command := range [][]string{{"harness", "status"}, {"harness"}} {
 		if code := e.run(append(command, "-file", p, "-json")...); code != 0 {
 			t.Fatalf("exit=%d: %s", code, e.errOut)
@@ -211,7 +211,7 @@ func TestHarnessStatusDetectedApplication(t *testing.T) {
 	if code := e.run("harness"); code != 0 {
 		t.Fatalf("exit=%d: %s", code, e.errOut)
 	}
-	for _, want := range []string{"claude       ✓ detected  missing", "vscode       –           app", "/Applications/Visual Studio Code.app"} {
+	for _, want := range []string{"claude       single    ✓ detected  missing", "vscode       single    –           app", "/Applications/Visual Studio Code.app"} {
 		if !strings.Contains(e.out.String(), want) {
 			t.Errorf("missing %q in %s", want, e.out)
 		}
