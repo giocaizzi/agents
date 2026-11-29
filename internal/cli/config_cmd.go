@@ -29,6 +29,8 @@ func (d Deps) runConfig(ctx context.Context, args []string) int {
 	switch subcmd {
 	case commandShow:
 		return d.runConfigShow(rest)
+	case commandList:
+		return d.runConfigList(rest)
 	case commandInit:
 		return d.runInit(ctx, rest)
 	case commandEdit:
@@ -38,7 +40,7 @@ func (d Deps) runConfig(ctx context.Context, args []string) int {
 	case commandFeatures:
 		return d.runFeatures(ctx, rest)
 	default:
-		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, init, edit, schema, features)\n\n", subcmd)
+		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, list, init, edit, schema, features)\n\n", subcmd)
 		d.printHelp(d.Stderr, commandConfig, nil)
 		return exitUsage
 	}
