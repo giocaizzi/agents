@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -39,13 +40,17 @@ func (d Deps) runDoctorBudget(args []string, now func() time.Time, budget time.D
 	asJSON := flags.Bool("json", false, "print the findings as JSON")
 	fix := flags.Bool("fix", false, "apply the single-candidate fixes, asking before each")
 	dry := flags.Bool("n", false, "with -fix, show the diffs and write nothing")
+	yes := flags.Bool("yes", false, "with -fix, apply every single-candidate fix without asking")
 	cf := addConfigFlags(flags)
 	if err := flags.Parse(args); err != nil {
 		return d.parseFailure(flags, err)
 	}
+	if *yes && !*fix {
+		return d.usageFail("doctor", errors.New("-yes needs -fix"), "doctor", flags)
+	}
 	if *fix {
 		// Prompts must not run against the time budget, so -fix is not buffered.
-		return d.doctorFix(now, *quiet, *asJSON, *dry, cf)
+		return d.doctorFix(now, *quiet, *asJSON, *dry, *yes, cf)
 	}
 
 	// The worker owns its buffers and hands them over on done; after an

@@ -264,6 +264,77 @@ func TestDoctorFixJSON(t *testing.T) {
 	})
 }
 
+func TestDoctorFixYesApplies(t *testing.T) {
+	t.Parallel()
+	{
+		d, out, errb, path := fixEnv(t, "agents.toml", fixTOML)
+		d = withTerminal(d, "", false)
+		if code := runDoctorFixed(t, d, "-fix", "-yes"); code != 0 {
+			t.Fatalf("exit = %d, stderr %q", code, errb)
+		}
+		if diff := cmp.Diff(strings.Replace(fixTOML, "old-1", "new-2", 1), readFile(t, path)); diff != "" {
+			t.Errorf("file (-want +got):\n%s", diff)
+		}
+		if !strings.Contains(out.String(), `+claude = "new-2"`) || strings.Contains(errb.String(), "apply?") {
+			t.Errorf("stdout %q stderr %q", out, errb)
+		}
+	}
+}
+
+func TestDoctorFixYesDryRun(t *testing.T) {
+	t.Parallel()
+	{
+		d, out, _, path := fixEnv(t, "agents.toml", fixTOML)
+		d = withTerminal(d, "", false)
+		if code := runDoctorFixed(t, d, "-fix", "-yes", "-n"); code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+		if got := readFile(t, path); got != fixTOML {
+			t.Errorf("file changed:\n%s", got)
+		}
+		if !strings.Contains(out.String(), reasonDryRun) {
+			t.Errorf("stdout lacks the preview reason:\n%s", out)
+		}
+	}
+}
+
+func TestDoctorFixYesJSON(t *testing.T) {
+	t.Parallel()
+	{
+		d, out, errb, path := fixEnv(t, "agents.toml", fixTOML)
+		d = withTerminal(d, "", false)
+		if code := runDoctorFixed(t, d, "-fix", "-yes", "-json"); code != 0 {
+			t.Fatalf("exit = %d", code)
+		}
+		var got struct {
+			Fixes fixReport `json:"fixes"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &got); err != nil {
+			t.Fatalf("stdout is not one JSON document: %v\n%s", err, out)
+		}
+		want := []fixView{{"models.tiers.driver.claude", path, "old-1", "new-2"}}
+		if diff := cmp.Diff(want, got.Fixes.Applied); diff != "" {
+			t.Errorf("applied (-want +got):\n%s", diff)
+		}
+		if !strings.Contains(errb.String(), `+claude = "new-2"`) {
+			t.Errorf("diff belongs on stderr: %q", errb)
+		}
+	}
+}
+
+func TestDoctorFixYesNeedsFix(t *testing.T) {
+	t.Parallel()
+	{
+		d, out, errb, _ := fixEnv(t, "agents.toml", fixTOML)
+		if code := runDoctorFixed(t, d, "-yes"); code != 2 {
+			t.Fatalf("exit = %d, want 2", code)
+		}
+		if out.Len() != 0 || !strings.Contains(errb.String(), "-yes needs -fix") {
+			t.Errorf("stdout %q stderr %q", out, errb)
+		}
+	}
+}
+
 func TestScreenDoctorFixGolden(t *testing.T) {
 	t.Parallel()
 	rep := fixReport{
