@@ -22,7 +22,6 @@ import (
 
 const (
 	mcpScopeGlobal = "global"
-	colHarness     = "HARNESS"
 )
 
 // mcpServerView is one MCP server as list and show print it. Env and header
@@ -347,7 +346,7 @@ func (d Deps) runMCPList(_ context.Context, args []string) int {
 	return exitOK
 }
 
-func dashIfEmpty(st term.Style, s string) string {
+func dashDim(st term.Style, s string) string {
 	if s == "" {
 		return st.D + "—" + st.O
 	}
@@ -366,8 +365,8 @@ func renderMCPList(w io.Writer, st term.Style, doc mcpListDoc) {
 		if s.Command != "" {
 			target = strings.Join(append([]string{s.Command}, s.Args...), " ")
 		}
-		harnesses := dashIfEmpty(st, strings.Join(s.Harnesses, ","))
-		rows[i] = []string{s.Name, s.Scope, dashIfEmpty(st, s.Transport), dashIfEmpty(st, target), harnesses, dashIfEmpty(st, s.Workspace)}
+		harnesses := dashDim(st, strings.Join(s.Harnesses, ","))
+		rows[i] = []string{s.Name, s.Scope, dashDim(st, s.Transport), dashDim(st, target), harnesses, dashDim(st, s.Workspace)}
 	}
 	st.Table(w, []string{"NAME", "SCOPE", "TRANSPORT", "COMMAND OR URL", "HARNESSES", "WORKSPACE"}, rows)
 }
@@ -479,7 +478,7 @@ func renderMCPServer(w io.Writer, st term.Style, f mcpShowServer, multi bool) {
 	}
 	rows := make([][]string, len(f.Targets))
 	for i, t := range f.Targets {
-		rows[i] = []string{t.Harness, t.Path, dashIfEmpty(st, t.Status)}
+		rows[i] = []string{t.Harness, t.Path, dashDim(st, t.Status)}
 	}
 	st.Table(w, []string{colHarness, "PATH", "STATUS"}, rows)
 }
