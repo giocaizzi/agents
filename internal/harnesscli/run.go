@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"slices"
 	"strings"
 	"time"
@@ -146,16 +145,30 @@ func nativeArgv(n *Native, script string) []string {
 }
 
 func (r *runner) installPackage(ctx context.Context, rec Recipe, m Method) (Entry, error) {
-	if err := r.ex.Run(ctx, m.Install, strings.NewReader(""), r.stderr, r.stderr); err != nil {
-		return Entry{}, fmt.Errorf("%s: %w", strings.Join(m.Install, " "), err)
+	manager, identity, prefix, err := packageContext(ctx, r.ex, m)
+	if err != nil {
+		return Entry{}, fmt.Errorf("identify package manager: %w", err)
 	}
-	e := Entry{Method: m.Name, Package: m.Package, InstalledAt: r.now().UTC().Format(time.RFC3339)}
-	if p, err := r.ex.LookPath(rec.Binary); err == nil {
-		e.Binary = p
-		e.Version = version(ctx, r.ex, rec, p)
-	} else {
-		e.Version = versionUnknown
+	if runErr := r.ex.Run(ctx, m.Install, strings.NewReader(""), r.stderr, r.stderr); runErr != nil {
+		return Entry{}, fmt.Errorf("%s: %w", strings.Join(m.Install, " "), runErr)
 	}
+	e := Entry{
+		Method: m.Name, Package: m.Package, InstalledAt: r.now().UTC().Format(time.RFC3339),
+		Manager: manager, ManagerIdentity: identity, Context: prefix,
+	}
+	e.Binary, err = r.ex.LookPath(rec.Binary)
+	if err != nil {
+		return Entry{}, fmt.Errorf("resolve installed binary: %w", err)
+	}
+	e.BinaryIdentity, err = r.ex.Fingerprint(e.Binary)
+	if err != nil {
+		return Entry{}, fmt.Errorf("identify installed binary: %w", err)
+	}
+	afterManager, afterIdentity, afterPrefix, err := packageContext(ctx, r.ex, m)
+	if err != nil || afterManager != manager || afterIdentity != identity || afterPrefix != prefix {
+		return Entry{}, errors.New("package manager context changed during installation")
+	}
+	e.Version = version(ctx, r.ex, rec, e.Binary)
 	return e, nil
 }
 
@@ -191,11 +204,13 @@ func (r *runner) installNative(ctx context.Context, rec Recipe) (Entry, error) {
 	if !exists(r.ex, binary) {
 		return Entry{}, fmt.Errorf("the installer finished but %s does not exist", binary)
 	}
-	e := Entry{Method: config.MethodNative, Binary: binary, InstalledAt: r.now().UTC().Format(time.RFC3339)}
-	for i, p := range paths {
-		if !before[i] && exists(r.ex, p) {
-			e.Paths = append(e.Paths, p)
-		}
+	e := Entry{Method: config.MethodNative, Binary: binary, InstalledAt: r.now().UTC().Format(time.RFC3339), PathIdentities: map[string]string{}}
+	e.BinaryIdentity, err = r.ex.Fingerprint(binary)
+	if err != nil {
+		return Entry{}, err
+	}
+	if pathErr := r.recordNativePaths(&e, paths, before); pathErr != nil {
+		return Entry{}, pathErr
 	}
 	if !slices.ContainsFunc(e.Paths, func(p string) bool { return covers(r.env.GOOS, p, binary) }) {
 		return Entry{}, fmt.Errorf("%s existed before the install; agents records only what the installer added", binary)
@@ -204,16 +219,40 @@ func (r *runner) installNative(ctx context.Context, rec Recipe) (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
-	for _, p := range userAfter {
-		if !r.hasEntry(userBefore, p) {
-			e.PathEntries = append(e.PathEntries, p)
-		}
+	e.PathEntries, e.PathOccurrences, e.PathTotals, err = addedEntries(userBefore, userAfter)
+	if err != nil {
+		return Entry{}, err
+	}
+	if !validNative(r.env, rec, e) {
+		return Entry{}, errors.New("installer produced paths outside the recipe boundary")
 	}
 	if p, lerr := r.ex.LookPath(rec.Binary); lerr != nil || !samePath(r.env.GOOS, p, binary) {
 		fmt.Fprintf(r.stderr, "warning: %s is not on PATH\n", binary)
 	}
 	e.Version = version(ctx, r.ex, rec, binary)
 	return e, nil
+}
+
+func (r *runner) recordNativePaths(e *Entry, paths []string, before []bool) error {
+	for i, p := range paths {
+		if before[i] || !exists(r.ex, p) {
+			continue
+		}
+		if !nativeAncestors(r.ex, r.env, p) {
+			return fmt.Errorf("installation has a linked ancestor: %s", p)
+		}
+		id := e.BinaryIdentity
+		if p != e.Binary {
+			var err error
+			id, err = r.ex.Fingerprint(p)
+			if err != nil {
+				return err
+			}
+		}
+		e.Paths = append(e.Paths, p)
+		e.PathIdentities[p] = id
+	}
+	return nil
 }
 
 // covers reports whether child is p or lies inside it.
@@ -234,8 +273,31 @@ func (r *runner) userPath() ([]string, error) {
 	return p, nil
 }
 
-func (r *runner) hasEntry(list []string, p string) bool {
-	return slices.ContainsFunc(list, func(q string) bool { return samePath(r.env.GOOS, p, q) })
+// addedEntries identifies inserted segments without moving baseline occurrences.
+func addedEntries(before, after []string) (entries []string, occurrences, totals []int, err error) {
+	if len(before) == 0 && len(after) == 0 {
+		return nil, nil, nil, nil
+	}
+	next := 0
+	counts := make(map[string]int, len(after))
+	for _, p := range after {
+		counts[p]++
+	}
+	seen := make(map[string]int, len(after))
+	for _, p := range after {
+		seen[p]++
+		if next < len(before) && p == before[next] {
+			next++
+			continue
+		}
+		entries = append(entries, p)
+		occurrences = append(occurrences, seen[p])
+		totals = append(totals, counts[p])
+	}
+	if next != len(before) {
+		return nil, nil, nil, errors.New("installer changed pre-existing user PATH segments")
+	}
+	return entries, occurrences, totals, nil
 }
 
 func (r *runner) remove(ctx context.Context, a Action, res *Result) error {
@@ -283,58 +345,80 @@ func (r *runner) removeNative(h config.Harness, entry Entry, res *Result) error 
 		}
 		return nil
 	}
-	remaining := slices.Clone(entry.Paths)
-	for _, p := range entry.Paths {
-		if err := r.removePath(p); err != nil {
-			entry.Paths = remaining
-			r.st.Harnesses[string(h)] = entry
-			return errors.Join(err, r.st.Save())
-		}
-		remaining = remaining[1:]
+	entry.Removing = true
+	r.st.Harnesses[string(h)] = entry
+	if err := r.st.Save(); err != nil {
+		return err
 	}
-	entry.Paths = nil
+	for len(entry.Paths) > 0 {
+		p := entry.Paths[0]
+		if !nativeAncestors(r.ex, r.env, p) {
+			return fmt.Errorf("installation has a linked ancestor: %s", p)
+		}
+		if err := r.ex.RemoveOwned(p, entry.PathIdentities[p]); err != nil {
+			return err
+		}
+		entry.Paths = entry.Paths[1:]
+		delete(entry.PathIdentities, p)
+		r.st.Harnesses[string(h)] = entry
+		if err := r.st.Save(); err != nil {
+			return err
+		}
+	}
 	if len(entry.PathEntries) > 0 {
-		if err := r.removeUserPath(entry.PathEntries); err != nil {
-			r.st.Harnesses[string(h)] = entry
-			return errors.Join(err, r.st.Save())
+		if err := r.removeUserPath(h, entry); err != nil {
+			return err
 		}
 	}
 	return r.forget(h)
 }
 
-func (r *runner) removeUserPath(drop []string) error {
+func removeEntries(cur, drop []string, occurrences []int) []string {
+	kept := make([]string, 0, len(cur))
+	seen := make(map[string]int, len(drop))
+	for _, p := range cur {
+		seen[p]++
+		remove := false
+		for i, q := range drop {
+			if q == p && seen[p] == occurrences[i] {
+				remove = true
+				break
+			}
+		}
+		if !remove {
+			kept = append(kept, p)
+		}
+	}
+	return kept
+}
+
+func (r *runner) removeUserPath(h config.Harness, entry Entry) error {
 	cur, err := r.userPath()
 	if err != nil {
 		return err
 	}
-	kept := slices.DeleteFunc(slices.Clone(cur), func(p string) bool { return r.hasEntry(drop, p) })
-	if len(kept) == len(cur) {
-		return nil
+	if !entry.PathCleanupReady {
+		if !pathTotalsMatch(cur, entry) {
+			return errors.New("user PATH occurrence counts changed during removal")
+		}
+		entry.PathCleanupBefore = cur
+		entry.PathCleanupAfter = removeEntries(cur, entry.PathEntries, entry.PathOccurrences)
+		entry.PathCleanupReady = true
+		r.st.Harnesses[string(h)] = entry
+		if err := r.st.Save(); err != nil {
+			return err
+		}
 	}
-	if err := r.ex.SetUserPath(kept); err != nil {
+	if slices.Equal(cur, entry.PathCleanupAfter) {
+		return nil // A prior write succeeded even if the final state save failed.
+	}
+	if !slices.Equal(cur, entry.PathCleanupBefore) {
+		return errors.New("user PATH changed during removal; refusing to alter unrecorded entries")
+	}
+	if err := r.ex.SetUserPath(entry.PathCleanupAfter); err != nil {
 		return fmt.Errorf("write user PATH: %w", err)
 	}
 	return nil
-}
-
-// removePath deletes one recorded path. A symlink or junction is removed
-// itself, never followed. The home of a harness configuration is never
-// deleted, whatever the state says.
-func (r *runner) removePath(p string) error {
-	if protected(r.env, p) {
-		return fmt.Errorf("refusing to delete %s: it is or holds harness configuration", p)
-	}
-	fi, err := r.ex.Lstat(p)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	if fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 || !fi.IsDir() {
-		return r.ex.Remove(p)
-	}
-	return r.ex.RemoveAll(p)
 }
 
 // configHomes are the directories the harnesses keep their configuration in.
@@ -346,6 +430,9 @@ func configHomes(env Env) []string {
 		env.Expand("~/.pi"),
 		env.Expand("~/.omp"),
 		env.Expand("~/.gemini"),
+		env.Expand("~/.copilot"),
+		env.Expand("{XDG_CONFIG_HOME|~/.config}"),
+		env.Expand("{APPDATA|~/AppData/Roaming}"),
 	}
 }
 
@@ -361,7 +448,7 @@ func protected(env Env, p string) bool {
 		case np == nh, strings.HasPrefix(nh, np+"/"): // the home itself or a parent
 			return true
 		case i > 0 && strings.HasPrefix(np, nh+"/"):
-			if np != standalone && !strings.HasPrefix(np, standalone+"/") {
+			if i != 2 || (np != standalone && !strings.HasPrefix(np, standalone+"/")) {
 				return true
 			}
 		}

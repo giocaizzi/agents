@@ -50,7 +50,7 @@ install:
 
 YAML rules:
 
-- One document per file; a second document is an error. The top level is a mapping and mapping keys must be strings. Anchors, aliases and merge keys are supported.
+- One document per file; a second document is an error. The top level is a mapping and mapping keys must be strings. Anchors, aliases and merge keys are supported; recursive aliases or merges are errors, and total expansion (including merge sources) is limited to 1,000,000 nodes.
 - A mapping value of `null` (also `~` or an empty value) is unset, not a request to erase a value inherited from another layer. Null list elements are rejected. Use `[]` for an explicitly empty list.
 - Quote versions, model identifiers that look numeric, and dates when a string is intended: `"1.0"`, `"2026-11-29"`. An unquoted date is rejected; a numeric value is not a string.
 - Use `true` and `false` for booleans. `yes` and `on` are strings, not booleans.

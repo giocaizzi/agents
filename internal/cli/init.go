@@ -147,6 +147,10 @@ func (d Deps) initTarget(cf *configFlags) (string, string, error) {
 	switch strings.ToLower(filepath.Ext(target)) {
 	case ".yaml", ".yml":
 		format = configFormatYAML
+	default:
+		if target != "" && format == configFormatYAML {
+			return "", "", fmt.Errorf("config init: -format yaml conflicts with path %q; use a .yaml or .yml extension", target)
+		}
 	}
 	if target == "" {
 		dirs := config.ResolveDirs(d.Getenv, d.GOOS, d.home())

@@ -33,6 +33,10 @@ type Executor interface {
 	Lstat(name string) (fs.FileInfo, error)
 	Remove(name string) error
 	RemoveAll(name string) error
+	// Fingerprint identifies an installed file/link and its current contents.
+	Fingerprint(name string) (string, error)
+	// RemoveOwned validates ancestors and deletes within a rooted parent only.
+	RemoveOwned(name, identity string) error
 	// WriteTemp writes data to a new temp file named after pattern and returns its path.
 	WriteTemp(pattern string, data []byte) (string, error)
 	// UserPath returns the entries of the persistent user PATH (windows

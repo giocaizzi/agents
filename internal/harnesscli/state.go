@@ -20,13 +20,24 @@ const StateFile = "install.json"
 
 // Entry records one CLI agents installed.
 type Entry struct {
-	Method      string   `json:"method"`
-	Binary      string   `json:"binary"`
-	Paths       []string `json:"paths"`        // native: exactly what removal deletes
-	PathEntries []string `json:"path_entries"` // user PATH entries the install added
-	Package     string   `json:"package"`
-	Version     string   `json:"version"`
-	InstalledAt string   `json:"installed_at"`
+	Method            string            `json:"method"`
+	Binary            string            `json:"binary"`
+	Paths             []string          `json:"paths"`        // native: exactly what removal deletes
+	PathEntries       []string          `json:"path_entries"` // user PATH entries the install added
+	Package           string            `json:"package"`
+	Version           string            `json:"version"`
+	InstalledAt       string            `json:"installed_at"`
+	BinaryIdentity    string            `json:"binary_identity,omitempty"`
+	PathIdentities    map[string]string `json:"path_identities,omitempty"`
+	Manager           string            `json:"manager,omitempty"`
+	ManagerIdentity   string            `json:"manager_identity,omitempty"`
+	Context           string            `json:"context,omitempty"`
+	Removing          bool              `json:"removing,omitempty"`
+	PathCleanupBefore []string          `json:"path_cleanup_before,omitempty"`
+	PathCleanupAfter  []string          `json:"path_cleanup_after,omitempty"`
+	PathCleanupReady  bool              `json:"path_cleanup_ready,omitempty"`
+	PathOccurrences   []int             `json:"path_occurrences,omitempty"`
+	PathTotals        []int             `json:"path_totals,omitempty"`
 }
 
 // State is install.json. It remembers the bytes it was loaded from so that a

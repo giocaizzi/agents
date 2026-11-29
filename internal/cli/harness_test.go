@@ -32,6 +32,9 @@ func (f *fakeInstaller) LookPath(name string) (string, error) {
 	if p := f.paths[name]; p != "" {
 		return p, nil
 	}
+	if slices.Contains([]string{"npm", "bun", "brew", "winget"}, name) {
+		return "/tools/" + name, nil
+	}
 	if f.missing {
 		return "", fs.ErrNotExist
 	}
@@ -74,6 +77,24 @@ func (f *fakeInstaller) RemoveAll(name string) error {
 	return f.Remove(name)
 }
 
+func (f *fakeInstaller) Fingerprint(name string) (string, error) {
+	if f.files[name] || strings.HasPrefix(name, "/tools/") {
+		return name, nil
+	}
+	return "", fs.ErrNotExist
+}
+
+func (f *fakeInstaller) RemoveOwned(name, identity string) error {
+	id, err := f.Fingerprint(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil || id != identity {
+		return errors.New("installation identity changed")
+	}
+	return f.Remove(name)
+}
+
 func (f *fakeInstaller) WriteTemp(pattern string, _ []byte) (string, error) {
 	f.mutations = append(f.mutations, "temp "+pattern)
 	return "/installer.sh", nil
@@ -106,7 +127,18 @@ func seedInstallState(t *testing.T, e *stdEnv, h config.Harness) {
 	}
 	rec, _ := harnesscli.RecipeFor(h, e.deps.GOOS)
 	method, _ := rec.Method(config.MethodNPM)
-	st.Harnesses[string(h)] = harnesscli.Entry{Method: config.MethodNPM, Binary: "/tools/" + string(h), Package: method.Package, Version: "1.2.3"}
+	binary := "/tools/" + string(h)
+	if fake, ok := e.deps.Installer.(*fakeInstaller); ok {
+		if fake.paths == nil {
+			fake.paths = map[string]string{}
+		}
+		fake.paths[rec.Binary] = binary
+	}
+	st.Harnesses[string(h)] = harnesscli.Entry{
+		Method: config.MethodNPM, Binary: binary, BinaryIdentity: binary,
+		Manager: "/tools/npm", ManagerIdentity: "/tools/npm", Context: "version 1.2.3 npm prefix -g",
+		Package: method.Package, Version: "1.2.3",
+	}
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
 	}
@@ -299,7 +331,12 @@ func TestApplyInstallFilesRemoveOrdering(t *testing.T) {
 		t.Run(map[bool]string{false: "run", true: "dry"}[dry], func(t *testing.T) {
 			t.Parallel()
 			e := newStdEnv(t, "")
-			fake := &fakeInstaller{missing: true}
+			fake := &fakeInstaller{missing: true, paths: map[string]string{}}
+			fake.onRun = func(argv []string) {
+				if len(argv) > 1 && argv[1] == "install" {
+					fake.paths["claude"] = "/tools/claude"
+				}
+			}
 			e.deps.Installer = fake
 			seedInstallState(t, e, config.Codex)
 			before, err := os.ReadFile(installStatePath(e))
@@ -314,15 +351,19 @@ func TestApplyInstallFilesRemoveOrdering(t *testing.T) {
 			if code := e.run(args...); code != 0 {
 				t.Fatalf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 			}
-			out := e.out.String()
-			install, file, remove := strings.Index(out, "install claude npm"), strings.Index(out, "create "), strings.Index(out, "remove codex npm")
-			if install < 0 || file <= install || remove <= file {
-				t.Errorf("actions not ordered install, files, remove:\n%s", out)
-			}
+			assertInstallOrder(t, e.out.String())
 			if dry {
 				assertInstallDryRun(t, e, fake, before)
 			}
 		})
+	}
+}
+
+func assertInstallOrder(t *testing.T, out string) {
+	t.Helper()
+	install, file, remove := strings.Index(out, "install claude npm"), strings.Index(out, "create "), strings.Index(out, "remove codex npm")
+	if install < 0 || file <= install || remove <= file {
+		t.Errorf("actions not ordered install, files, remove:\n%s", out)
 	}
 }
 

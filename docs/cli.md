@@ -54,7 +54,7 @@ Bare `agents config` is `config show`.
 | `config schema` | Print the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ |
 | `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
 
-`config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header. There is no `-yaml` output flag or conversion command.
+`config init -format yaml` rejects a named path without a `.yaml` or `.yml` extension, including a path from `AGENTS_CONFIG`, so the starter is loadable by its filename. `config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header. There is no `-yaml` output flag or conversion command.
 
 ### `harness`
 

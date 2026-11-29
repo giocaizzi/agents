@@ -5,6 +5,7 @@ package harnesscli
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 	"unsafe"
 
@@ -13,6 +14,23 @@ import (
 )
 
 const userEnvKey = `Environment`
+
+func fileIdentity(name string, _ fs.FileInfo) (string, error) {
+	p, err := windows.UTF16PtrFromString(name)
+	if err != nil {
+		return "", fmt.Errorf("encode installation path: %w", err)
+	}
+	h, err := windows.CreateFile(p, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE, nil, windows.OPEN_EXISTING, windows.FILE_FLAG_BACKUP_SEMANTICS|windows.FILE_FLAG_OPEN_REPARSE_POINT, 0)
+	if err != nil {
+		return "", fmt.Errorf("open installation identity: %w", err)
+	}
+	defer func() { _ = windows.CloseHandle(h) }()
+	var info windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(h, &info); err != nil {
+		return "", fmt.Errorf("read installation identity: %w", err)
+	}
+	return fmt.Sprintf("%d/%d/%d", info.VolumeSerialNumber, info.FileIndexHigh, info.FileIndexLow), nil
+}
 
 // readUserPath returns the entries of HKCU\Environment\Path (empty when unset).
 func readUserPath() ([]string, error) {
@@ -28,13 +46,7 @@ func readUserPath() ([]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read user Path: %w", err)
 	}
-	var out []string
-	for e := range strings.SplitSeq(val, ";") {
-		if e != "" {
-			out = append(out, e)
-		}
-	}
-	return out, nil
+	return strings.Split(val, ";"), nil
 }
 
 // writeUserPath replaces HKCU\Environment\Path, keeping an expandable value

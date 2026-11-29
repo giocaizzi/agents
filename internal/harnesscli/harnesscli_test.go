@@ -84,6 +84,7 @@ func installDefault(t *testing.T, goos string, h config.Harness) {
 			f.nativeEffect(rec, env)
 		} else {
 			f.bins[rec.Binary] = "/usr/bin/" + rec.Binary
+			f.files[f.bins[rec.Binary]] = 0o755
 		}
 	}
 	rs := run(f, in, st, actions, false)
@@ -607,7 +608,7 @@ func TestPackageRemoval(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f, st := newFake(t), newState(t)
-			recordPackage(t, st, tc.h, tc.method, tc.pkg)
+			recordPackage(t, f, st, tc.h, tc.method, tc.pkg)
 			in := testInputs(tc.goos)
 			in.Prune = true
 			f.outputs[tc.check] = tc.out
@@ -624,7 +625,7 @@ func TestPackageRemoval(t *testing.T) {
 
 			// ownership check failing: drift, no uninstall.
 			f2, st2 := newFake(t), newState(t)
-			recordPackage(t, st2, tc.h, tc.method, tc.pkg)
+			recordPackage(t, f2, st2, tc.h, tc.method, tc.pkg)
 			actions, _ = plan(t, f2, in, st2)
 			if rs := run(f2, in, st2, actions, false); !slices.Equal(words(rs), []string{"drift " + string(tc.h)}) || len(f2.runs) != 0 {
 				t.Errorf("results %+v runs %v", rs, f2.runs)
@@ -634,7 +635,7 @@ func TestPackageRemoval(t *testing.T) {
 	t.Run("uninstall fails", func(t *testing.T) {
 		t.Parallel()
 		f, st := newFake(t), newState(t)
-		recordPackage(t, st, config.Pi, "npm", "@earendil-works/pi-coding-agent")
+		recordPackage(t, f, st, config.Pi, "npm", "@earendil-works/pi-coding-agent")
 		f.outputs["npm ls -g --depth=0 @earendil-works/pi-coding-agent"] = "@earendil-works/pi-coding-agent"
 		f.runErr = func([]string) error { return io.ErrClosedPipe }
 		in := testInputs(Linux)

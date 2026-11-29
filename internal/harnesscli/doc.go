@@ -100,8 +100,10 @@ func packagesTable(b *bytes.Buffer) {
 func removalTable(b *bytes.Buffer) {
 	b.WriteString("\n## What removal deletes\n\n")
 	b.WriteString("A native install is removed by deleting exactly the paths below that the installer created (a path that existed before the install is not recorded and stays), " +
-		"a symlink or junction is deleted itself and never followed. A package install is removed with the uninstall command above, after the ownership check confirms the package is still installed. " +
-		"If the CLI was replaced or removed by hand since, agents forgets the record (`drift remove`) and deletes nothing.\n\n")
+		"a symlink or junction is deleted itself and never followed. Before any cleanup, the entire record must match the recipe allowlist and unchanged installation identity; linked ancestors are refused. " +
+		"A package install also requires the same resolved binary, package-manager executable and installation context (npm prefix, bun global bin, Homebrew prefix or winget information). " +
+		"If evidence is missing or changed, including a native self-update, agents forgets the record (`drift remove`) and deletes nothing. " +
+		"Removal progress is saved before cleanup and after each path, so a retry finishes only the remaining owned actions.\n\n")
 	b.WriteString("| Harness | OS | Paths |\n| --- | --- | --- |\n")
 	forEachRecipe(func(h config.Harness, goos string, rec Recipe) {
 		if rec.Native == nil {
@@ -114,7 +116,7 @@ func removalTable(b *bytes.Buffer) {
 		fmt.Fprintf(b, "| %s | %s | %s |\n", name(h), osName(goos), strings.Join(paths, ", "))
 	})
 	b.WriteString("\nThe Windows scripts of the harnesses may add their directory to the user `PATH` (registry value `HKCU\\Environment\\Path`). " +
-		"agents reads it before and after the install, records the entries the install added and removes exactly those on removal.\n\n")
+		"agents reads it before and after the install, records exact added segment text and occurrence positions/counts, and removes only those occurrences. Unrelated spelling, order and empty segments are preserved; ambiguous occurrence changes are treated as drift.\n\n")
 	b.WriteString("`omp` is removed by deleting the recorded binary only. The vendor `--uninstall` is never run: it would also uninstall bun and npm installs of omp.\n")
 }
 

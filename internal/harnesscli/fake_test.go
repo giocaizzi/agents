@@ -3,6 +3,7 @@ package harnesscli
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -58,6 +59,9 @@ func (f *fakeEx) LookPath(name string) (string, error) {
 	if p, ok := f.bins[name]; ok {
 		return p, nil
 	}
+	if slices.Contains([]string{"npm", "bun", "brew", "winget"}, name) {
+		return "/tools/" + name, nil
+	}
 	return "", errNotFound
 }
 
@@ -84,6 +88,9 @@ func (f *fakeEx) Run(_ context.Context, argv []string, stdin io.Reader, _, _ io.
 func (f *fakeEx) Output(_ context.Context, argv []string) ([]byte, error) {
 	if out, ok := f.outputs[strings.Join(argv, " ")]; ok {
 		return []byte(out), nil
+	}
+	if slices.Contains([]string{"npm prefix -g", "bun pm bin -g", "brew --prefix", "winget --info"}, strings.Join(argv, " ")) {
+		return []byte("/prefix"), nil
 	}
 	if len(argv) == 2 && argv[1] == "--version" {
 		return []byte("tool 1.2.3\n"), nil
@@ -120,6 +127,34 @@ func (f *fakeEx) RemoveAll(name string) error {
 		}
 	}
 	return nil
+}
+
+func (f *fakeEx) Fingerprint(name string) (string, error) {
+	if mode, ok := f.files[name]; ok {
+		return fmt.Sprintf("%s:%d", name, mode), nil
+	}
+	if strings.HasPrefix(name, "/tools/") {
+		return name, nil
+	}
+	return "", fs.ErrNotExist
+}
+
+func (f *fakeEx) RemoveOwned(name, identity string) error {
+	fi, err := f.Lstat(name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	id, err := f.Fingerprint(name)
+	if err != nil || id != identity {
+		return errors.New("installation identity changed")
+	}
+	if fi.IsDir() && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
+		return f.RemoveAll(name)
+	}
+	return f.Remove(name)
 }
 
 func (f *fakeEx) WriteTemp(pattern string, data []byte) (string, error) {
@@ -184,9 +219,11 @@ func recordNative(t *testing.T, f *fakeEx, st *State, env Env, h config.Harness)
 		t.Fatalf("no native recipe for %s on %s", h, env.GOOS)
 	}
 	f.nativeEffect(rec, env)
-	e := Entry{Method: config.MethodNative, Binary: env.Expand(rec.Native.Binary), Version: "1.0.0"}
+	e := Entry{Method: config.MethodNative, Binary: env.Expand(rec.Native.Binary), Version: "1.0.0", PathIdentities: map[string]string{}}
+	e.BinaryIdentity, _ = f.Fingerprint(e.Binary)
 	for _, p := range rec.Native.Paths {
 		e.Paths = append(e.Paths, env.Expand(p))
+		e.PathIdentities[env.Expand(p)], _ = f.Fingerprint(env.Expand(p))
 	}
 	f.bins[rec.Binary] = e.Binary
 	st.Harnesses[string(h)] = e
@@ -196,9 +233,14 @@ func recordNative(t *testing.T, f *fakeEx, st *State, env Env, h config.Harness)
 	return e
 }
 
-func recordPackage(t *testing.T, st *State, h config.Harness, method, pkg string) {
+func recordPackage(t *testing.T, f *fakeEx, st *State, h config.Harness, method, pkg string) {
 	t.Helper()
-	st.Harnesses[string(h)] = Entry{Method: method, Package: pkg, Version: "1.0.0"}
+	binary, manager := "/tools/"+string(h), "/tools/"+method
+	f.bins[string(h)] = binary
+	st.Harnesses[string(h)] = Entry{
+		Method: method, Package: pkg, Version: "1.0.0",
+		Binary: binary, BinaryIdentity: binary, Manager: manager, ManagerIdentity: manager, Context: "/prefix",
+	}
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
 	}

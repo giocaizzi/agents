@@ -3,7 +3,10 @@ package harnesscli
 import (
 	"bytes"
 	"context"
+	"errors"
+	"io/fs"
 	"slices"
+	"strings"
 
 	"github.com/giocaizzi/agents/internal/config"
 )
@@ -103,24 +106,127 @@ func version(ctx context.Context, ex Executor, rec Recipe, path string) string {
 	return ParseVersion(string(out))
 }
 
-// owned re-checks that what agents recorded is still what is installed:
-// native compares the resolved binary and the recorded paths, a package
-// method asks its manager.
+// owned fails closed when identity, recipe boundaries or manager context drift.
 func owned(ctx context.Context, ex Executor, env Env, rec Recipe, e Entry) bool {
 	if e.Method == config.MethodNative {
-		if rec.Native == nil || e.Binary == "" {
-			return false
-		}
-		path, _ := resolve(ex, env, rec)
-		if path == "" || !samePath(env.GOOS, path, e.Binary) {
-			return false
-		}
-		return !slices.ContainsFunc(e.Paths, func(p string) bool { return !exists(ex, p) })
+		return ownedNative(ex, env, rec, e)
 	}
 	m, ok := rec.Method(e.Method)
-	if !ok {
+	if !ok || e.Package != m.Package || e.Removing || len(e.Paths)+len(e.PathEntries) != 0 {
+		return false
+	}
+	p, err := ex.LookPath(rec.Binary)
+	if err != nil || !samePath(env.GOOS, p, e.Binary) || !matchesIdentity(ex, p, e.BinaryIdentity) {
+		return false
+	}
+	manager, identity, context, err := packageContext(ctx, ex, m)
+	if err != nil || manager != e.Manager || identity != e.ManagerIdentity || context != e.Context {
 		return false
 	}
 	out, err := ex.Output(ctx, m.Check)
 	return err == nil && (m.Contains == "" || bytes.Contains(out, []byte(m.Contains)))
+}
+
+func ownedNative(ex Executor, env Env, rec Recipe, e Entry) bool {
+	if !validNative(env, rec, e) || !ownedPathEntries(ex, e) {
+		return false
+	}
+	for _, p := range e.Paths {
+		if !nativeAncestors(ex, env, p) {
+			return false
+		}
+		id, err := ex.Fingerprint(p)
+		if e.Removing && errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil || id != e.PathIdentities[p] {
+			return false
+		}
+	}
+	return ownedNativeBinary(ex, env, rec, e)
+}
+
+func ownedNativeBinary(ex Executor, env Env, rec Recipe, e Entry) bool {
+	if e.Removing {
+		if !slices.ContainsFunc(e.Paths, func(p string) bool { return covers(env.GOOS, p, e.Binary) }) {
+			return !exists(ex, e.Binary)
+		}
+		if !exists(ex, e.Binary) {
+			return true
+		}
+	} else {
+		p, _ := resolve(ex, env, rec)
+		if !samePath(env.GOOS, p, e.Binary) {
+			return false
+		}
+	}
+	if id, ok := e.PathIdentities[e.Binary]; ok {
+		return id == e.BinaryIdentity
+	}
+	return matchesIdentity(ex, e.Binary, e.BinaryIdentity)
+}
+
+func ownedPathEntries(ex Executor, e Entry) bool {
+	if len(e.PathEntries) == 0 {
+		return true
+	}
+	cur, err := ex.UserPath()
+	if err != nil {
+		return false
+	}
+	if e.PathCleanupReady {
+		return slices.Equal(cur, e.PathCleanupBefore) || slices.Equal(cur, e.PathCleanupAfter)
+	}
+	return pathTotalsMatch(cur, e)
+}
+
+func pathTotalsMatch(cur []string, e Entry) bool {
+	for i, p := range e.PathEntries {
+		count := 0
+		for _, q := range cur {
+			if p == q {
+				count++
+			}
+		}
+		if count != e.PathTotals[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func matchesIdentity(ex Executor, p, expected string) bool {
+	if expected == "" {
+		return false
+	}
+	id, err := ex.Fingerprint(p)
+	return err == nil && id == expected
+}
+
+func packageContext(ctx context.Context, ex Executor, m Method) (manager, identity, prefix string, err error) {
+	manager, err = ex.LookPath(m.Install[0])
+	if err != nil {
+		return "", "", "", err
+	}
+	identity, err = ex.Fingerprint(manager)
+	if err != nil {
+		return "", "", "", err
+	}
+	var args []string
+	switch m.Name {
+	case config.MethodNPM:
+		args = []string{cmdNPM, "prefix", "-g"}
+	case config.MethodBun:
+		args = []string{cmdBun, "pm", "bin", "-g"}
+	case config.MethodBrew:
+		args = []string{config.MethodBrew, "--prefix"}
+	case config.MethodWinget:
+		args = []string{cmdWinget, "--info"}
+	}
+	out, err := ex.Output(ctx, args)
+	prefix = strings.TrimSpace(string(out))
+	if err == nil && prefix == "" {
+		err = errNotFoundContext
+	}
+	return manager, identity, prefix, err
 }

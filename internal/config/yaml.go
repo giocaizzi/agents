@@ -71,7 +71,7 @@ func parseYAML(path string, data []byte) (map[string]any, lineIndex, error) {
 		}
 		root = root.Content[0]
 	}
-	c := &yamlConv{path: path, lines: lineIndex{}}
+	c := &yamlConv{path: path, lines: lineIndex{}, active: make(map[*yaml.Node]bool)}
 	if root.Kind == yaml.ScalarNode && root.ShortTag() == "!!null" {
 		return map[string]any{}, c.lines, nil
 	}
@@ -87,19 +87,33 @@ func parseYAML(path string, data []byte) (map[string]any, lineIndex, error) {
 }
 
 type yamlConv struct {
-	path  string
-	lines lineIndex
-	nodes int
+	path   string
+	lines  lineIndex
+	nodes  int
+	active map[*yaml.Node]bool
 }
 
 func (c *yamlConv) errAt(n *yaml.Node, format string, args ...any) error {
 	return fmt.Errorf("%s:%d: %s", c.path, n.Line, fmt.Sprintf(format, args...))
 }
 
-func (c *yamlConv) value(n *yaml.Node, path []string) (any, error) {
+// enter bounds all value and merge-source expansion and rejects recursive aliases.
+func (c *yamlConv) enter(n *yaml.Node) error {
 	if c.nodes++; c.nodes > maxYAMLNodes {
-		return nil, c.errAt(n, "the document expands to more than %d nodes", maxYAMLNodes)
+		return c.errAt(n, "the document expands to more than %d nodes", maxYAMLNodes)
 	}
+	if c.active[n] {
+		return c.errAt(n, "recursive YAML alias or merge")
+	}
+	c.active[n] = true
+	return nil
+}
+
+func (c *yamlConv) value(n *yaml.Node, path []string) (any, error) {
+	if err := c.enter(n); err != nil {
+		return nil, err
+	}
+	defer delete(c.active, n)
 	switch n.Kind {
 	case yaml.AliasNode:
 		if n.Alias == nil {
@@ -195,23 +209,46 @@ func (c *yamlConv) applyMerges(n *yaml.Node, path []string, out map[string]any) 
 		}
 	}
 	for _, merge := range slices.Backward(merges) {
-		srcs := []*yaml.Node{merge}
-		if merge.Kind == yaml.SequenceNode {
-			srcs = merge.Content
-		}
-		for _, src := range slices.Backward(srcs) {
-			target := resolveAlias(src)
-			if target.Kind != yaml.MappingNode {
-				return c.errAt(src, "a merge key needs a mapping or a list of mappings")
-			}
-			m, err := c.mapping(target, path)
-			if err != nil {
-				return err
-			}
-			maps.Copy(out, m)
+		if err := c.merge(merge, path, out, true); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// merge visits each source, including aliases and source lists, within the same
+// expansion budget and active-node set as ordinary values.
+func (c *yamlConv) merge(n *yaml.Node, path []string, out map[string]any, allowList bool) error {
+	if err := c.enter(n); err != nil {
+		return err
+	}
+	defer delete(c.active, n)
+	switch n.Kind {
+	case yaml.AliasNode:
+		if n.Alias == nil {
+			return c.errAt(n, "alias %q has no anchor", n.Value)
+		}
+		return c.merge(n.Alias, path, out, allowList)
+	case yaml.SequenceNode:
+		if !allowList {
+			break
+		}
+		for _, src := range slices.Backward(n.Content) {
+			if err := c.merge(src, path, out, false); err != nil {
+				return err
+			}
+		}
+		return nil
+	case yaml.MappingNode:
+		m, err := c.mapping(n, path)
+		if err != nil {
+			return err
+		}
+		maps.Copy(out, m)
+		return nil
+	case yaml.ScalarNode, yaml.DocumentNode:
+	}
+	return c.errAt(n, "a merge key needs a mapping or a list of mappings")
 }
 
 func (c *yamlConv) scalar(n *yaml.Node) (any, error) {
