@@ -84,7 +84,7 @@ func (d Deps) runHarnessStatus(ctx context.Context, args []string) int {
 	for _, s := range harnesscli.Probe(ctx, d.Installer, d.installInputs(r), st) {
 		selected := "no"
 		if slices.Contains(r.Harnesses, s.Harness) {
-			selected = "yes"
+			selected = answerYes
 			if r.HarnessesDetected {
 				selected = selectedDetected
 			}

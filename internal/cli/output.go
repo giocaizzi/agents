@@ -46,3 +46,6 @@ func (d Deps) fail(cmd string, err error) int {
 	fmt.Fprintf(d.Stderr, "%s %s: %v\n", st.Glyph(term.Err), cmd, err)
 	return 1
 }
+
+// answerYes is the word for a true cell or a confirmed prompt.
+const answerYes = "yes"

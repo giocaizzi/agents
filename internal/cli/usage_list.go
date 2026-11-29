@@ -118,7 +118,7 @@ func renderUsageList(w io.Writer, st term.Style, doc usageListDoc, now time.Time
 	for i, a := range doc.Accounts {
 		age := dash
 		if a.Cached {
-			age = "yes"
+			age = answerYes
 			if a.FetchedAt != nil {
 				age = usg.HumanDuration(now.Sub(*a.FetchedAt)) + " ago"
 			}

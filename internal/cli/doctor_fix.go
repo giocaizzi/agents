@@ -282,7 +282,7 @@ func (d Deps) confirmFix(in *bufio.Reader, fx fix, p pendingFix, dry, interactiv
 	}
 	fmt.Fprintf(d.Stderr, "set %s to %s; apply? [y/N] ", fx.key, fx.to)
 	line, _ := in.ReadString('\n')
-	if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != "yes" {
+	if ans := strings.ToLower(strings.TrimSpace(line)); ans != "y" && ans != answerYes {
 		return reasonDeclined
 	}
 	if err := apply.WriteFile(p.site.file, []byte(p.new), p.mode); err != nil {
