@@ -68,6 +68,10 @@ func (d Deps) runModels(ctx context.Context, args []string) int {
 			return d.runModelsSync(ctx, args[1:])
 		case commandTiers:
 			return d.runModelsTiers(ctx, args[1:])
+		case commandShow:
+			return d.runModelsConfig(ctx, args[1:])
+		case commandList:
+			return d.runModelsList(commandModels+" "+commandList, args[1:])
 		case helpCmd:
 			return d.explicitHelp(ctx, append([]string{"models"}, args[1:]...))
 		default:
@@ -77,7 +81,7 @@ func (d Deps) runModels(ctx context.Context, args []string) int {
 			return 2
 		}
 	}
-	return d.runModelsShow(args)
+	return d.runModelsList(commandModels, args)
 }
 
 func (d Deps) modelsFail(format string, a ...any) int {
@@ -179,8 +183,8 @@ func overlayAliases(a *catalog.Aliases, aliases map[string]map[string]string) {
 	}
 }
 
-func (d Deps) runModelsShow(args []string) int {
-	fs := d.newFlags("models")
+func (d Deps) runModelsList(name string, args []string) int {
+	fs := d.newFlags(name)
 	file := fs.String("file", "", "path to models.json")
 	asJSON := fs.Bool("json", false, "print JSON")
 	if err := fs.Parse(args); err != nil {

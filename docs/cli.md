@@ -204,6 +204,8 @@ Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` a
 | Command | Meaning |
 |---|---|
 | `models [-file models.json] [-json]` | Screen of model tiers, costs and rankings from the catalog cache. `-json`: `{"synced_at", "tiers": [{"name", "models": [{"id", "name", "provider", "rank": {"text", "code"}, "price"}]}], "untiered": [{"id", "reason"}]}`; a rank of 0 means unranked, `price` is absent without a first-party price |
+| `models list [-file models.json] [-json]` | Alias of bare `models`: same screen, flags and `-json` |
+| `models show [config flags] [-json]` | The resolved `models` config with the layer that set each key (`Config`), the session model and effort per selected harness with where it comes from (`Session models`: `typed key`, `default tier` or `harness default`), and with omp selected its model roles (`OMP roles`: agents writes only `default`; the others show unset with OMP's fallback). `-json`: `{"config": {"section", "keys"}, "session": [{"harness", "model", "effort", "source"}], "omp_roles": [{"role", "value", "falls_back_to", "note"}]}`, `omp_roles` is `[]` without omp |
 | `models tiers [-json]` | Matrix of what each tier gets per harness, then each assigned agent's tier and effective model per harness. `-json`: `{"harnesses", "default", "tiers", "agents"}`, empty lists as `[]` |
 | `models sync [-file models.json] [-json]` | Fetch live model and benchmark data and write `<cache>/models.json`; prints `✓ synced N models`, with warnings under a `Warnings` section. `-json`: `{"models", "arena", "untiered": [{"id", "reason"}], "stale": []}` |
 

@@ -51,7 +51,6 @@ func (d Deps) runHarness(ctx context.Context, args []string) int {
 // selectedDetected marks a harness chosen by auto-detection.
 const selectedDetected = "detected"
 
-
 type harnessStatusRow struct {
 	Name           config.Harness `json:"name"`
 	Selected       string         `json:"selected"`
