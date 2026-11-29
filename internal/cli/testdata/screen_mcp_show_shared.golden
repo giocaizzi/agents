@@ -1,0 +1,24 @@
+agents mcp show — shared
+
+  Server — global
+  scope  global
+  transport  stdio
+  command  npx
+  args  -y example-server
+  env  API_KEY=«redacted»
+
+  Native files
+  HARNESS  PATH  STATUS
+  claude  <home>/.claude.json  create
+  codex  <home>/.codex/config.toml  create
+
+  Server — app
+  scope  app
+  workspace  /ws/app
+  transport  stdio
+  command  example-local
+
+  Native files
+  HARNESS  PATH  STATUS
+  claude  /ws/app/.mcp.json  update
+  codex  /ws/app/.codex/config.toml  create

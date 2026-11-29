@@ -159,10 +159,14 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 |---|---|
 | `mcp sync [-n] [-json] [-account id] [path]` | Without a path, write the MCP files of every configured workspace (`mcp.workspaces`). With a path, write that directory's native MCP files from its `.mcp.json` for the selected harnesses |
 | `mcp add [-type t] [-env K=V] [-header 'H: V'] [-dir d] [-no-sync] [-account id] <name> <commandOrUrl> [args...]` | Add or update a server in `<dir>/.mcp.json`, then sync unless `-no-sync` |
+| `mcp list [-json]` | List every server of the config (`mcp.servers`, scope `global`) and of each workspace (`mcp.workspaces.<name>.servers` and the workspace's `.mcp.json`, scope the workspace name): name, scope, transport, command (with args) or URL, the harnesses whose native file holds it and the workspace path. `-json` prints `{"servers": [{name, scope, workspace, transport, command, args, url, env, headers, harnesses}]}`, `[]` when empty |
+| `mcp show [-json] [name]` | Without a name, the resolved `mcp` config section with the layer of each key. With a name, the server (scope, transport, command or URL, env and header keys, OAuth client id, callback port) and a `Native files` table with the native MCP file of each harness and its dry-run status (`create`, `update`, `unchanged`, `refused`). A name defined in several scopes shows each; an unknown name exits 1 and points to `mcp list`. `-json` prints `{"config": {section, keys}}` or `{"server": {...}, "targets": [{harness, path, status}], "also": [...]}` (`also` only for further scopes) |
 
 A workspace with `expand_env = true` gets expanded values (plaintext, `0600`) for every harness; `mcp sync` refuses it before writing when the workspace is inside a git work tree.
 
 `mcp sync` prints the same result screen as `apply` (heading `agents mcp sync`, a `Native files` section, a count footer); `-json` prints the same document, `schema_version` 1, with `install` always `[]`. `mcp add` prints `✓ added server "<name>" to .mcp.json`, then that screen unless `-no-sync`; it has no `-json`.
+
+`mcp list` and `mcp show` never print an env or header value or an OAuth client id: env and header keys carry `«redacted»` (text and `-json`), and the OAuth client id prints as `«redacted»`. The harness of a shared file (`.mcp.json` is read by Claude Code, Copilot and VS Code) is the first of them in canonical order. `mcp show` plans the writes without making them.
 
 `mcp sync` only touches the harnesses currently selected in `harnesses`. It does not remove the workspace file of a harness you dropped; delete that file by hand.
 

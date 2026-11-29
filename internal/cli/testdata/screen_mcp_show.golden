@@ -1,0 +1,12 @@
+agents mcp show — config
+
+  mcp
+  servers.docs.headers.Authorization  "«redacted»"  <home>/agents.toml
+  servers.docs.oauth.callback_port  8765  <home>/agents.toml
+  servers.docs.oauth.client_id  "«redacted»"  <home>/agents.toml
+  servers.docs.url  "https://mcp.example.com/mcp"  <home>/agents.toml
+  servers.shared.args  ["-y","example-server"]  <home>/agents.toml
+  servers.shared.command  "npx"  <home>/agents.toml
+  servers.shared.env.API_KEY  "«redacted»"  <home>/agents.toml
+  workspaces.app.path  "/ws/app"  <home>/agents.toml
+  workspaces.app.servers.shared.command  "example-local"  <home>/agents.toml
