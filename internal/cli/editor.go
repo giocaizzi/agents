@@ -20,6 +20,16 @@ func editorArgv(value, file string) []string {
 	return append(slices.Clone(fields), file)
 }
 
+// resolveEditor builds the argv that opens file in $VISUAL, else $EDITOR. It
+// returns nil when neither names an editor.
+func (d Deps) resolveEditor(file string) []string {
+	editor := d.Getenv("VISUAL")
+	if strings.TrimSpace(editor) == "" {
+		editor = d.Getenv("EDITOR")
+	}
+	return editorArgv(editor, file)
+}
+
 // launchEditor runs the editor argv with the terminal wired through, via
 // Deps.RunCommand (default os/exec). The caller adds the command name to the
 // error.

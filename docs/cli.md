@@ -84,7 +84,7 @@ Bare `agents config` is `config show`.
 
 #### Editor
 
-`config edit` runs `$VISUAL`, else `$EDITOR`, split on whitespace with the file path appended (for example `VISUAL="acme-edit --wait"`). With neither set it fails with a hint naming both. `prompt edit` uses `instructions.edit_command` first, then `$EDITOR` only; it never reads `$VISUAL`.
+`config edit` and `prompt edit` run `$VISUAL`, else `$EDITOR`, split on whitespace with the file path appended (for example `VISUAL="acme-edit --wait"`). With neither set it fails with a hint naming both. `prompt edit` first uses `instructions.edit_command` when set, which overrides both.
 
 ### `harness`
 
@@ -173,7 +173,7 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 
 | Command | Meaning |
 |---|---|
-| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$EDITOR` ([editor resolution](#editor)) |
+| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$VISUAL`, else `$EDITOR` ([editor resolution](#editor)) |
 | `prompt show [-profile p] [-harness h]` | Print the composed text of one cell (default: the selected profile and the first selected harness). On a terminal a header block (profile, harness, layers, bytes) precedes the text; piped, only the raw text is printed |
 | `prompt list [-json]` | List the declared layers: `NAME`, `FILE`, `EXISTS`, `BYTES` and `USED BY` (the `profile/harness` cells that compose it, `—` when unused), then the `instructions` config section with the layer that set each key. Layer files are only stat'ed, never read. `prompt show` prints one cell; `prompt list` lists the layers. `-json` prints `{"layers": [{"name", "file", "exists", "bytes", "used_by": [{"profile", "harness"}]}], "config": {"section", "keys"}}` |
 | `prompt matrix [-json]` | One row per profile and harness with its layer list (`PROFILE` is omitted when no profile is declared). `-json` prints `{"cells": [{"profile", "harness", "layers"}]}` |

@@ -114,18 +114,41 @@ func TestPromptGroup(t *testing.T) {
 	}
 }
 
+func requireContainsAll(t *testing.T, got string, subs ...string) {
+	t.Helper()
+	for _, sub := range subs {
+		if !strings.Contains(got, sub) {
+			t.Errorf("%q missing %q", got, sub)
+		}
+	}
+}
+
+func expandDir(want []string, dir string) [][]string {
+	if want == nil {
+		return nil
+	}
+	argv := make([]string, len(want))
+	for i, a := range want {
+		argv[i] = strings.ReplaceAll(strings.ReplaceAll(a, "DIR/", dir+string(filepath.Separator)), "DIR", dir)
+	}
+	return [][]string{argv}
+}
+
 func TestPromptEdit(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name   string
 		extra  string
 		editor string
+		visual string
 		args   []string
 		code   int
 		want   []string
 	}{
 		{name: "edit_command", extra: "", args: []string{"core"}, code: 0, want: []string{"ed", "--name", "core", "DIR/core.md"}},
 		{name: "editor fallback", editor: "vim -u NONE", args: []string{"work"}, code: 0, want: []string{"vim", "-u", "NONE", "DIR/work.md"}},
+		{name: "visual wins", editor: "vim", visual: "code -w", args: []string{"work"}, code: 0, want: []string{"code", "-w", "DIR/work.md"}},
+		{name: "edit_command beats visual", visual: "code -w", editor: "vim", args: []string{"core"}, code: 0, want: []string{"ed", "--name", "core", "DIR/core.md"}},
 		{name: "undeclared layer", editor: "vim", args: []string{"nope"}, code: 1},
 		{name: "no editor", args: []string{"core"}, code: 1},
 	}
@@ -133,23 +156,20 @@ func TestPromptEdit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			layers := promptLayers
-			if tt.name == "edit_command" {
+			if strings.HasPrefix(tt.name, "edit_command") {
 				layers = strings.Replace(layers, "[instructions.vars]", "edit_command = [\"ed\", \"--name\", \"{name}\", \"{file}\"]\n[instructions.vars]", 1)
 			}
 			e := newPromptEnv(t, layers, allLayerFiles)
 			e.env["EDITOR"] = tt.editor
+			e.env["VISUAL"] = tt.visual
 			code, _, stderr := e.run(t, append([]string{"prompt", "edit"}, tt.args...)...)
 			if code != tt.code {
 				t.Fatalf("code=%d stderr=%q", code, stderr)
 			}
-			var want [][]string
-			if tt.want != nil {
-				argv := make([]string, len(tt.want))
-				for i, a := range tt.want {
-					argv[i] = strings.ReplaceAll(strings.ReplaceAll(a, "DIR/", e.dir+string(filepath.Separator)), "DIR", e.dir)
-				}
-				want = [][]string{argv}
+			if tt.name == "no editor" {
+				requireContainsAll(t, stderr, "$VISUAL", "$EDITOR")
 			}
+			want := expandDir(tt.want, e.dir)
 			if diff := cmp.Diff(want, e.ran); diff != "" {
 				t.Errorf("ran (-want +got):\n%s", diff)
 			}
