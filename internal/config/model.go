@@ -356,9 +356,9 @@ func InstallMethodNames() []string {
 // pointer so that an overlay that leaves it unset prints nothing; the loader's
 // default layer sets it to true.
 type Install struct {
-	Enabled *bool          `json:"enabled,omitempty" jsonschema:"description=Install the missing CLI of every listed harness on apply (default true)"   toml:"enabled,omitempty"`
+	Enabled *bool          `json:"enabled,omitempty" jsonschema:"description=Install the missing CLI of every listed harness on apply (default true)"  toml:"enabled,omitempty"`
 	Prune   bool           `json:"prune,omitempty"   jsonschema:"description=Remove on apply the CLIs agents installed for harnesses no longer listed" toml:"prune,omitempty"`
-	Method  InstallMethods `json:"method,omitzero"   jsonschema:"description=Install method per harness (unset means the default for the running OS)" toml:"method,omitzero"`
+	Method  InstallMethods `json:"method,omitzero"   jsonschema:"description=Install method per harness (unset means the default for the running OS)"  toml:"method,omitzero"`
 }
 
 // InstallsMissing reports whether apply installs missing CLIs (unset means yes).
@@ -366,13 +366,13 @@ func (i Install) InstallsMissing() bool { return i.Enabled == nil || *i.Enabled 
 
 // InstallMethods holds one install method per harness.
 type InstallMethods struct {
-	Claude      string `json:"claude,omitempty"      jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Claude Code CLI install method" toml:"claude,omitempty"`
-	Copilot     string `json:"copilot,omitempty"     jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Copilot CLI install method"     toml:"copilot,omitempty"`
-	VSCode      string `json:"vscode,omitempty"      jsonschema:"enum=none,description=VS Code is an application: only none is accepted"                                toml:"vscode,omitempty"`
-	Codex       string `json:"codex,omitempty"       jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Codex CLI install method"       toml:"codex,omitempty"`
-	OpenCode    string `json:"opencode,omitempty"    jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=opencode CLI install method"    toml:"opencode,omitempty"`
-	Pi          string `json:"pi,omitempty"          jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=pi CLI install method"          toml:"pi,omitempty"`
-	OMP         string `json:"omp,omitempty"         jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=omp CLI install method"         toml:"omp,omitempty"`
+	Claude      string `json:"claude,omitempty"      jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Claude Code CLI install method"       toml:"claude,omitempty"`
+	Copilot     string `json:"copilot,omitempty"     jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Copilot CLI install method"           toml:"copilot,omitempty"`
+	VSCode      string `json:"vscode,omitempty"      jsonschema:"enum=none,description=VS Code is an application: only none is accepted"                                         toml:"vscode,omitempty"`
+	Codex       string `json:"codex,omitempty"       jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Codex CLI install method"             toml:"codex,omitempty"`
+	OpenCode    string `json:"opencode,omitempty"    jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=opencode CLI install method"          toml:"opencode,omitempty"`
+	Pi          string `json:"pi,omitempty"          jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=pi CLI install method"                toml:"pi,omitempty"`
+	OMP         string `json:"omp,omitempty"         jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=omp CLI install method"               toml:"omp,omitempty"`
 	Antigravity string `json:"antigravity,omitempty" jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Antigravity CLI (agy) install method" toml:"antigravity,omitempty"`
 }
 
