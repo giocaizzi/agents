@@ -210,7 +210,12 @@ func usageView(snaps []usg.Snapshot, now time.Time) usageDoc {
 
 // renderUsage writes the report.
 func renderUsage(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time) {
-	st.Heading(w, "usage", "subscription usage per provider account", "")
+	renderUsageMeta(w, st, snaps, now, "")
+}
+
+// renderUsageMeta is renderUsage with a dim meta text after the heading.
+func renderUsageMeta(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time, meta string) {
+	st.Heading(w, "usage", "subscription usage per provider account", meta)
 
 	clean := make([]usg.Snapshot, len(snaps))
 	for i, s := range snaps {
