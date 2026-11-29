@@ -23,6 +23,7 @@ const (
 	reasonDryRun   = "preview (-n)"
 	reasonNoTTY    = "not confirmed (no terminal)"
 	reasonDeclined = "declined"
+	reasonChanged  = "changed since read"
 )
 
 // fixView is one applied fix in the -json document.
@@ -249,6 +250,10 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry, yes bool, cf *
 			return d.fail("doctor", err)
 		}
 	}
+	code := 0
+	if slices.ContainsFunc(rep.Skipped, func(s skipView) bool { return s.Reason == reasonChanged }) {
+		code = exitFindings
+	}
 	if asJSON {
 		doc := struct {
 			Findings []doctor.Finding `json:"findings"`
@@ -257,7 +262,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry, yes bool, cf *
 		if err := writeJSON(d.Stdout, doc); err != nil {
 			return d.fail("doctor", err)
 		}
-		return 0
+		return code
 	}
 	fmt.Fprintln(d.Stdout)
 	renderFixes(d.Stdout, st, rep)
@@ -265,7 +270,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry, yes bool, cf *
 		fmt.Fprintln(d.Stdout)
 		renderDoctorKinds(d.Stdout, st, state.findings, "(remaining)", 0, state.kinds)
 	}
-	return 0
+	return code
 }
 
 // confirmFix asks whether to write p (yes skips the question) and writes it;
@@ -284,7 +289,11 @@ func (d Deps) confirmFix(in *bufio.Reader, fx fix, p pendingFix, dry, yes, inter
 			return reasonDeclined
 		}
 	}
-	if err := apply.WriteFile(p.site.file, []byte(p.new), p.mode); err != nil {
+	if err := apply.WriteFileIfUnchanged(p.site.file, []byte(p.new), p.mode, p.oldText); err != nil {
+		if errors.Is(err, apply.ErrChanged) {
+			d.fail("doctor -fix", fmt.Errorf("%s changed since it was read; run doctor -fix again", p.site.file))
+			return reasonChanged
+		}
 		return err.Error()
 	}
 	return ""

@@ -373,3 +373,69 @@ func TestDoctorFixYesRefusesSymlinkedConfig(t *testing.T) {
 		t.Errorf("stdout lacks the symlink reason:\n%s", out)
 	}
 }
+
+// editOnRead is a stdin that edits a file the first time it is read, which is
+// when the confirmation prompt waits for an answer.
+type editOnRead struct {
+	r    io.Reader
+	edit func()
+	once bool
+}
+
+func (e *editOnRead) Read(p []byte) (int, error) {
+	if !e.once {
+		e.once = true
+		e.edit()
+	}
+	return e.r.Read(p)
+}
+
+func TestDoctorFixRefusesConfigChangedDuringPrompt(t *testing.T) {
+	t.Parallel()
+	for _, asJSON := range []bool{false, true} {
+		t.Run(map[bool]string{false: "text", true: "json"}[asJSON], func(t *testing.T) {
+			t.Parallel()
+			d, out, errb, path := fixEnv(t, "agents.toml", fixTOML)
+			edited := fixTOML + "# edited while the prompt waited\n"
+			d = withTerminal(d, "y\n", true)
+			d.Stdin = &editOnRead{r: strings.NewReader("y\n"), edit: func() {
+				if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+					t.Error(err)
+				}
+			}}
+			args := []string{"-fix"}
+			if asJSON {
+				args = append(args, "-json")
+			}
+			if code := runDoctorFixed(t, d, args...); code != 1 {
+				t.Fatalf("exit = %d, want 1", code)
+			}
+			if got := readFile(t, path); got != edited {
+				t.Errorf("the edit was overwritten:\n%s", got)
+			}
+			want := "✗ doctor -fix: " + path + " changed since it was read; run doctor -fix again"
+			if !strings.Contains(errb.String(), want) {
+				t.Errorf("stderr lacks %q:\n%s", want, errb)
+			}
+			if asJSON {
+				checkChangedJSON(t, out.Bytes())
+			}
+		})
+	}
+}
+
+func checkChangedJSON(t *testing.T, stdout []byte) {
+	t.Helper()
+	var got struct {
+		Fixes fixReport `json:"fixes"`
+	}
+	if err := json.Unmarshal(stdout, &got); err != nil {
+		t.Fatalf("stdout is not one JSON document: %v\n%s", err, stdout)
+	}
+	if diff := cmp.Diff([]skipView{{"models.tiers.driver.claude", reasonChanged}}, got.Fixes.Skipped); diff != "" {
+		t.Errorf("skipped (-want +got):\n%s", diff)
+	}
+	if len(got.Fixes.Applied) != 0 {
+		t.Errorf("applied = %v", got.Fixes.Applied)
+	}
+}
