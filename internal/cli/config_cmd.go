@@ -1,12 +1,9 @@
 package cli
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	toml "github.com/pelletier/go-toml/v2"
@@ -126,34 +123,13 @@ func configHeader(r *config.Resolved) string {
 
 // originLines prints one "key = value  # origin" line per leaf, sorted by key.
 func originLines(r *config.Resolved) (string, error) {
-	raw, err := json.Marshal(r.Config)
+	rows, err := sectionRows(r, "", nil)
 	if err != nil {
-		return "", fmt.Errorf("marshal config: %w", err)
-	}
-	var tree map[string]any
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.UseNumber()
-	if err := dec.Decode(&tree); err != nil {
-		return "", fmt.Errorf("decode config: %w", err)
-	}
-	if len(r.Config.Harnesses) == 0 {
-		names := make([]any, 0, len(r.Harnesses))
-		for _, h := range r.Harnesses {
-			names = append(names, string(h))
-		}
-		tree["harnesses"] = names
+		return "", err
 	}
 	var b strings.Builder
-	for _, key := range slices.Sorted(maps.Keys(r.Origin)) {
-		v, ok := lookup(tree, key)
-		if !ok {
-			continue
-		}
-		val, err := json.Marshal(v)
-		if err != nil {
-			return "", fmt.Errorf("format %s: %w", key, err)
-		}
-		fmt.Fprintf(&b, "%s = %s  # %s\n", key, val, r.Origin[key])
+	for _, row := range rows {
+		fmt.Fprintf(&b, "%s = %s  # %s\n", row.Key, row.Value, row.Origin)
 	}
 	return b.String(), nil
 }

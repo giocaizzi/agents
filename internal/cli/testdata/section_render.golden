@@ -1,0 +1,6 @@
+  models
+    default            "main"  /etc/a.toml
+    tiers.main.claude  "m1"    /etc/a.toml
+
+  install
+  none

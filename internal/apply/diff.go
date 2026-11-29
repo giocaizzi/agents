@@ -197,6 +197,9 @@ func maskText(f Format, text string, managed func([]string) bool) (string, error
 	return maskJSON(text, managed)
 }
 
+// RedactedMark is the text that stands in for a secret value.
+const RedactedMark = redactedMark
+
 // Redact replaces every secret in text, as written raw or escaped for JSON
 // (with and without HTML escaping), TOML or a URL, with «redacted».
 func Redact(text string, secrets []string) string {
