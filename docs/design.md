@@ -12,15 +12,15 @@ Status: accepted.
 
 | Component | Owns | Does not know |
 |---|---|---|
-| A dotfiles repository | Machine identity, secrets, encryption and deployment. It renders only machine facts (profile, harness selection, host-specific values) into `config.toml` and deploys the private instruction layer | What any harness's native file looks like |
-| `agents` | Everything agent-related: the config model, the instruction layers, models and tiers, plugins, MCP, and the native files of every harness, which it writes itself | Any dotfiles manager. An architecture test (`internal/arch`) enforces it: no tracked file names one and no code reads its environment |
-| A generic edit registry tool | Editing and checking components from a registry of names. For the agents config its check pipes the rendered config to `agents check -file -` and runs `agents prompt check` | What the components mean |
+| Another tool (a dotfiles repository or provisioning script) | Machine identity, secrets, encryption and deployment. It renders machine facts (profile, `harnesses`, host-specific values) into the TOML or YAML config and deploys the private instruction layer; it only lists the desired harnesses, not their install recipes | What any harness's native file or CLI installer looks like |
+| `agents` | Everything agent-related: the config model, instruction layers, models and tiers, plugins, MCP, native files, and installation/removal of harness CLIs | Any dotfiles manager. An architecture test (`internal/arch`) enforces it: no tracked file names one and no code reads its environment |
+| A generic edit registry tool | Editing and checking components from a registry of names. For the agents config its check pipes the rendered config to `agents check -file -` (with `-format yaml` for YAML) and runs `agents prompt check` | What the components mean |
 
-The dotfiles call plain `agents apply` after package installs. Nothing else couples them: the config file and the instruction directory are the whole interface.
+Another tool calls plain `agents apply` after any prerequisites (for example npm) are available. Agents installs missing explicitly selected CLIs, writes their native files, then optionally prunes deselected CLIs it installed. Nothing else couples the tools: the config file and instruction directory are the whole interface.
 
 ### One typed config, written by one engine
 
-- One TOML file, `$XDG_CONFIG_HOME/agents/config.toml`, with a JSON Schema, strict decoding and the layering described in [config.md](config.md). Every harness reads the same model; per-harness differences live in `harness.<name>` and in the renderers.
+- One TOML or YAML file in `$XDG_CONFIG_HOME/agents` (`config.toml`, `config.yaml` or `config.yml`), with one JSON Schema, strict decoding and the layering described in [config.md](config.md). Default discovery refuses multiple config files rather than silently picking one. Both formats resolve to the same typed model; per-harness differences live in `harness.<name>` and in the renderers.
 - Every native file is a target of the apply engine (`internal/apply`). The engine merges only the keys `agents` manages into the live file and keeps comments and key order in JSON, JSONC, TOML and YAML; it does not rewrite an unchanged file, refuses symlinked targets, writes atomically with a compare-and-swap against concurrent edits, and supports a dry run. A file an application also writes (settings, MCP lists) therefore keeps everything `agents` does not own.
 
 ### Feature registry: one table for support
@@ -30,6 +30,16 @@ Which harness supports which key, where `agents` writes it and why it does not i
 ### Manifest-only deletion
 
 `agents` records the keys it writes in `<state>/apply.json` and removes only keys listed there. A key `agents` never wrote is never deleted, whatever its name. The one exception is a short per-target legacy list of keys an earlier tool wrote, deleted once on the first apply of a path (no manifest entry yet), so an upgrade cleans up after itself without a standing deletion rule.
+
+### Install-state-only removal
+
+`internal/harnesscli` owns CLI recipes, probing, pure action planning and execution. It records an entry in `<state>/install.json` only when agents installed a previously missing CLI. A pre-existing CLI is user-owned: it is never overwritten, adopted or removed by agents. VS Code is detect-only; Antigravity installation covers its CLI, not the desktop application.
+
+Like manifest-only file deletion, removal has no candidate outside its state. `harness remove` and apply pruning re-check ownership before removing anything. If the recorded binary path or package-manager check no longer matches, agents forgets the entry and reports `drift remove <harness>` instead of deleting the replacement. Pruning needs an explicit desired selection; an auto-detected list or a one-run `-harnesses` filter is not authority to uninstall other CLIs.
+
+Native installs record only recipe paths newly created by that install and Windows user PATH entries it added. Removal deletes exactly those recorded paths and PATH entries, without following symlinks or junctions. Package-manager installs use the recorded manager's uninstall. In particular, native omp removal deletes the recorded binary rather than running the vendor uninstall, which could also remove installations agents does not own. Harness config homes and the native files agents writes are not CLI removal targets; file retirement keeps its separate `apply.json` lifecycle. Per-harness methods and paths are generated in [install.md](install.md).
+
+State is saved atomically after each completed action and refuses to overwrite a concurrent state change. Corrupt install state blocks operations until repaired or deleted. Deleting `install.json` loses removals, not CLIs: existing CLIs are then treated as user-installed and left alone. Keep the state to retain agents' ability to remove what it installed.
 
 ### Project config is not read
 
@@ -49,7 +59,7 @@ Workspace MCP files are written inside repositories and usually committed, so th
 
 ## Consequences
 
-- Any machine works with `agents config init`, an editor and `agents apply`; another tool may only render machine facts into the config and call `agents apply`.
+- Any machine works with `agents config init` (or `-format yaml`), an editor and `agents apply`; another tool may only render machine facts into the config and call `agents apply`. Automatic CLI installation can be disabled with `install.enabled = false`.
 - A new harness or key is a typed field, a feature row and a renderer; there is no second list to update in another repository.
 - Secrets never enter the config: `${VAR}` references expand at apply time and an unset one skips the entry with a warning. OAuth client secrets live only in the harness's keyring.
 - The dotfiles repository can stay public: it carries machine facts, while the private instruction layer is deployed encrypted and read by `agents` as plain files.
