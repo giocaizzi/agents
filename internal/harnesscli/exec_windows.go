@@ -74,5 +74,7 @@ func broadcastEnvChange() {
 	if err != nil {
 		return
 	}
-	_, _, _ = proc.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 5000, 0)
+	// The broadcast is best effort: a hung window or a failure only delays PATH pickup.
+	_, _, callErr := proc.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 5000, 0) //nolint:gosec // Win32 takes the UTF-16 pointer as uintptr; env outlives the call
+	_ = callErr
 }
