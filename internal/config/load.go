@@ -84,6 +84,7 @@ func Load(opts Options) (*Resolved, error) {
 	l.apply("default", map[string]any{
 		"schema_version": int64(1),
 		"instructions":   map[string]any{"dir": filepath.Join(dirs.Config, "instructions")},
+		"install":        map[string]any{"enabled": true},
 	})
 	if err := l.loadUser(dirs); err != nil {
 		return nil, err
@@ -100,7 +101,9 @@ func Load(opts Options) (*Resolved, error) {
 		return nil, fmt.Errorf("decode merged config: %w", err)
 	}
 	r := &Resolved{Config: cfg, Profile: profile, Files: l.files, Dirs: dirs, Origin: l.finalOrigin()}
-	if len(cfg.Harnesses) > 0 {
+	// An absent key means auto-detect; an explicit list, empty included, is the
+	// selection.
+	if _, set := l.merged["harnesses"]; set {
 		r.Harnesses = cfg.Harnesses
 	} else {
 		r.Harnesses = detect(opts)

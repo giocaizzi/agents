@@ -49,6 +49,7 @@ type Config struct {
 	Plugins       Plugins            `json:"plugins,omitzero"         jsonschema:"description=Plugin registry and per-harness plugin selection"     toml:"plugins,omitzero"`
 	MCP           MCP                `json:"mcp,omitzero"             jsonschema:"description=MCP servers and workspaces"                           toml:"mcp,omitzero"`
 	Harness       HarnessTable       `json:"harness,omitzero"         jsonschema:"description=Per-harness settings"                                 toml:"harness,omitzero"`
+	Install       Install            `json:"install,omitzero"         jsonschema:"description=Harness CLI install and removal"                      toml:"install,omitzero"`
 	OS            OSTable            `json:"os,omitzero"              jsonschema:"description=Overlays applied on one operating system"             toml:"os,omitzero"`
 	Profiles      map[string]Profile `json:"profiles,omitempty"       jsonschema:"description=Named profiles (overlays on top of the config)"       toml:"profiles,omitempty"`
 }
@@ -69,6 +70,7 @@ type Profile struct {
 	Plugins       Plugins       `json:"plugins,omitzero"       jsonschema:"description=Plugins overlay"                                                                    toml:"plugins,omitzero"`
 	MCP           MCP           `json:"mcp,omitzero"           jsonschema:"description=MCP overlay"                                                                        toml:"mcp,omitzero"`
 	Harness       HarnessTable  `json:"harness,omitzero"       jsonschema:"description=Per-harness overlay (harness.<h>.instructions is the profile x harness layer list)" toml:"harness,omitzero"`
+	Install       Install       `json:"install,omitzero"       jsonschema:"description=Install overlay"                                                                    toml:"install,omitzero"`
 }
 
 // OSTable has one overlay per operating system. The loader applies the one for
@@ -93,6 +95,7 @@ type Overlay struct {
 	Plugins       Plugins       `json:"plugins,omitzero"       jsonschema:"description=Plugins overlay"       toml:"plugins,omitzero"`
 	MCP           MCP           `json:"mcp,omitzero"           jsonschema:"description=MCP overlay"           toml:"mcp,omitzero"`
 	Harness       HarnessTable  `json:"harness,omitzero"       jsonschema:"description=Per-harness overlay"   toml:"harness,omitzero"`
+	Install       Install       `json:"install,omitzero"       jsonschema:"description=Install overlay"       toml:"install,omitzero"`
 }
 
 // Allowed values of autonomy.execution_mode and autonomy.sandbox_mode. Each
@@ -331,6 +334,60 @@ type HarnessTable struct {
 	Pi          PiSettings          `json:"pi,omitzero"          jsonschema:"description=pi settings"          toml:"pi,omitzero"`
 	OMP         OMPSettings         `json:"omp,omitzero"         jsonschema:"description=omp settings"         toml:"omp,omitzero"`
 	Antigravity AntigravitySettings `json:"antigravity,omitzero" jsonschema:"description=Antigravity settings" toml:"antigravity,omitzero"`
+}
+
+// Install methods of a harness CLI. Which ones a harness offers on each OS is
+// in docs/install.md.
+const (
+	MethodNative = "native"
+	MethodNPM    = "npm"
+	MethodBun    = "bun"
+	MethodBrew   = "brew"
+	MethodWinget = "winget"
+	MethodNone   = "none"
+)
+
+// InstallMethodNames lists the allowed values of install.method.<harness>.
+func InstallMethodNames() []string {
+	return []string{MethodNative, MethodNPM, MethodBun, MethodBrew, MethodWinget, MethodNone}
+}
+
+// Install controls the harness CLIs agents installs and removes. Enabled is a
+// pointer so that an overlay that leaves it unset prints nothing; the loader's
+// default layer sets it to true.
+type Install struct {
+	Enabled *bool          `json:"enabled,omitempty" jsonschema:"description=Install the missing CLI of every listed harness on apply (default true)"   toml:"enabled,omitempty"`
+	Prune   bool           `json:"prune,omitempty"   jsonschema:"description=Remove on apply the CLIs agents installed for harnesses no longer listed" toml:"prune,omitempty"`
+	Method  InstallMethods `json:"method,omitzero"   jsonschema:"description=Install method per harness (unset means the default for the running OS)" toml:"method,omitzero"`
+}
+
+// InstallsMissing reports whether apply installs missing CLIs (unset means yes).
+func (i Install) InstallsMissing() bool { return i.Enabled == nil || *i.Enabled }
+
+// InstallMethods holds one install method per harness.
+type InstallMethods struct {
+	Claude      string `json:"claude,omitempty"      jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Claude Code CLI install method" toml:"claude,omitempty"`
+	Copilot     string `json:"copilot,omitempty"     jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Copilot CLI install method"     toml:"copilot,omitempty"`
+	VSCode      string `json:"vscode,omitempty"      jsonschema:"enum=none,description=VS Code is an application: only none is accepted"                                toml:"vscode,omitempty"`
+	Codex       string `json:"codex,omitempty"       jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Codex CLI install method"       toml:"codex,omitempty"`
+	OpenCode    string `json:"opencode,omitempty"    jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=opencode CLI install method"    toml:"opencode,omitempty"`
+	Pi          string `json:"pi,omitempty"          jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=pi CLI install method"          toml:"pi,omitempty"`
+	OMP         string `json:"omp,omitempty"         jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=omp CLI install method"         toml:"omp,omitempty"`
+	Antigravity string `json:"antigravity,omitempty" jsonschema:"enum=native,enum=npm,enum=bun,enum=brew,enum=winget,enum=none,description=Antigravity CLI (agy) install method" toml:"antigravity,omitempty"`
+}
+
+// ByHarness returns the configured method of every harness ("" when unset).
+func (m InstallMethods) ByHarness() map[Harness]string {
+	return map[Harness]string{
+		Claude:      m.Claude,
+		Copilot:     m.Copilot,
+		VSCode:      m.VSCode,
+		Codex:       m.Codex,
+		OpenCode:    m.OpenCode,
+		Pi:          m.Pi,
+		OMP:         m.OMP,
+		Antigravity: m.Antigravity,
+	}
 }
 
 // InstructionLists returns the instructions list of every harness table.

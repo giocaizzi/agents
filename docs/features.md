@@ -120,6 +120,9 @@ These keys steer agents itself and are never written to a harness:
 - `models.catalog`: Model catalog preferences for agents models; never written to a harness.
 - `plugins.standalone`: Plugins outside the registry, managed by agents plugins.
 - `plugins.external`: Plugins outside the registry, managed by agents plugins.
+- `install.enabled`: Install the missing CLI of every listed harness on apply; agents harness install does it on demand.
+- `install.prune`: Remove on apply the CLIs agents installed for harnesses no longer listed.
+- `install.method`: Install method of each harness CLI (docs/install.md).
 - `harness.claude.instructions`: Instruction layers composed for this harness.
 - `harness.copilot.instructions`: Instruction layers composed for this harness.
 - `harness.vscode.instructions`: Instruction layers composed for this harness.

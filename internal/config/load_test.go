@@ -447,6 +447,37 @@ func TestLoadDetectsHarnesses(t *testing.T) {
 			t.Errorf("harnesses = %v detected=%v", r.Harnesses, r.HarnessesDetected)
 		}
 	})
+
+	t.Run("an explicit empty list selects nothing", func(t *testing.T) {
+		t.Parallel()
+		fsys := newFS(map[string]string{p("c.toml"): "harnesses = []\n"}, filepath.Join(home, ".claude"))
+		r, err := load(t, fsys, func(o *config.Options) { o.ConfigPath = p("c.toml") }, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.Harnesses) != 0 || r.HarnessesDetected || r.Origin["harnesses"] != p("c.toml") {
+			t.Errorf("harnesses = %v detected=%v origin=%q", r.Harnesses, r.HarnessesDetected, r.Origin["harnesses"])
+		}
+	})
+}
+
+func TestLoadInstallDefaults(t *testing.T) {
+	t.Parallel()
+	r, err := load(t, newFS(nil), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.Config.Install.InstallsMissing() || r.Config.Install.Enabled == nil || r.Origin["install.enabled"] != "default" {
+		t.Errorf("install.enabled = %v origin=%q, want true from default", r.Config.Install.Enabled, r.Origin["install.enabled"])
+	}
+	fsys := newFS(map[string]string{p("c.toml"): "[install]\nenabled = false\n[os.linux.install.method]\ncodex = \"npm\"\n"})
+	r, err = load(t, fsys, func(o *config.Options) { o.ConfigPath = p("c.toml"); o.GOOS = "linux" }, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Config.Install.InstallsMissing() || r.Config.Install.Method.Codex != config.MethodNPM || r.Origin["install.method.codex"] != "os linux" {
+		t.Errorf("install = %+v origin=%q", r.Config.Install, r.Origin["install.method.codex"])
+	}
 }
 
 func TestLoadTestdata(t *testing.T) {
@@ -618,6 +649,13 @@ func TestValidate(t *testing.T) {
 		{"schema_version 2", func(c *config.Config) { c.SchemaVersion = 2 }, "schema_version"},
 		{"schema_version unset", func(c *config.Config) { c.SchemaVersion = 0 }, "schema_version"},
 		{"bad harness", func(c *config.Config) { c.Harnesses = []config.Harness{"emacs"} }, `unknown harness "emacs"`},
+		{"bad install method", func(c *config.Config) { c.Install.Method.Codex = "apt" }, "install.method.codex"},
+		{"vscode install method", func(c *config.Config) { c.Install.Method.VSCode = config.MethodNative }, "install.method.vscode"},
+		{"vscode none", func(c *config.Config) { c.Install.Method.VSCode = config.MethodNone }, ""},
+		{"bad os install method", func(c *config.Config) { c.OS.Windows.Install.Method.Pi = "scoop" }, "os.windows.install.method.pi"},
+		{"bad profile install method", func(c *config.Config) {
+			c.Profiles = map[string]config.Profile{"dev": {Install: config.Install{Method: config.InstallMethods{OMP: "pip"}}}}
+		}, "profiles.dev.install.method.omp"},
 		{"bad telemetry harness", func(c *config.Config) { c.Telemetry.Harnesses = []config.Harness{"emacs"} }, `unknown harness "emacs"`},
 		{"bad plugin harness", func(c *config.Config) { c.Plugins.Enabled = map[string][]config.Harness{"p": {"emacs"}} }, "plugins.enabled.p"},
 		{"profile missing", func(c *config.Config) { c.Profile = "ghost" }, "ghost"},
