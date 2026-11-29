@@ -48,6 +48,9 @@ func (d Deps) runDoctorBudget(args []string, now func() time.Time, budget time.D
 	if *yes && !*fix {
 		return d.usageFail("doctor", errors.New("-yes needs -fix"), "doctor", flags)
 	}
+	if *dry && !*fix {
+		return d.usageFail("doctor", errors.New("-n needs -fix"), "doctor", flags)
+	}
 	if *fix {
 		// Prompts must not run against the time budget, so -fix is not buffered.
 		return d.doctorFix(now, *quiet, *asJSON, *dry, *yes, cf)
