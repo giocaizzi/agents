@@ -101,11 +101,7 @@ func (d Deps) runConfigEdit(ctx context.Context, args []string) int {
 	if path == "" {
 		return d.fail(cmd, errors.New("no config file; run agents config init"))
 	}
-	editor := d.Getenv("VISUAL")
-	if strings.TrimSpace(editor) == "" {
-		editor = d.Getenv("EDITOR")
-	}
-	argv := editorArgv(editor, path)
+	argv := d.resolveEditor(path)
 	if argv == nil {
 		return d.fail(cmd, errors.New("set $VISUAL or $EDITOR"))
 	}

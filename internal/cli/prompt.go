@@ -126,10 +126,8 @@ func (d Deps) runPromptEdit(ctx context.Context, args []string) int {
 		for _, a := range tmpl {
 			argv = append(argv, rep.Replace(a))
 		}
-	} else if editor := editorArgv(d.Getenv("EDITOR"), file); len(editor) > 0 {
-		argv = editor
-	} else {
-		return d.fail("prompt edit", errors.New("set instructions.edit_command or $EDITOR"))
+	} else if argv = d.resolveEditor(file); argv == nil {
+		return d.fail("prompt edit", errors.New("set instructions.edit_command, $VISUAL or $EDITOR"))
 	}
 	if err := d.launchEditor(ctx, argv); err != nil {
 		return d.fail("prompt edit", fmt.Errorf("run %s: %w", argv[0], err))
