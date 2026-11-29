@@ -1,0 +1,13 @@
+agents apply
+
+  Harness CLIs
+    ✓ installed claude npm 2.1.0
+    ✗ error remove codex
+
+  Native files
+    ~ updated   /home/acme/.claude/settings.json   3 keys
+    + created   /home/acme/.codex/config.toml   1 key
+    = unchanged /home/acme/.gemini/settings.json   2 keys
+    ✗ refused   /home/acme/.pi/AGENTS.md
+
+  2 changed · 1 unchanged · 1 refused

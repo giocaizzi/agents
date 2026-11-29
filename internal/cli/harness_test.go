@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -333,7 +334,11 @@ func TestApplyInstallFilesRemoveOrdering(t *testing.T) {
 			t.Parallel()
 			e := newStdEnv(t, "")
 			fake := &fakeInstaller{missing: true, paths: map[string]string{}}
+			settings := filepath.Join(e.home, ".claude", "settings.json")
+			var order []string
 			fake.onRun = func(argv []string) {
+				_, statErr := os.Stat(settings)
+				order = append(order, fmt.Sprintf("%s files=%t", strings.Join(argv, " "), statErr == nil))
 				if len(argv) > 1 && argv[1] == "install" {
 					fake.paths["claude"] = "/tools/claude"
 				}
@@ -352,7 +357,7 @@ func TestApplyInstallFilesRemoveOrdering(t *testing.T) {
 			if code := e.run(args...); code != 0 {
 				t.Fatalf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 			}
-			assertInstallOrder(t, e.out.String())
+			assertInstallOrder(t, e.out.String(), order, dry)
 			if dry {
 				assertInstallDryRun(t, e, fake, before)
 			}
@@ -360,11 +365,20 @@ func TestApplyInstallFilesRemoveOrdering(t *testing.T) {
 	}
 }
 
-func assertInstallOrder(t *testing.T, out string) {
+// assertInstallOrder checks the screen lists the install before the removal
+// and the created file, and that a real run installs before the files are
+// written and removes after.
+func assertInstallOrder(t *testing.T, out string, order []string, dry bool) {
 	t.Helper()
-	install, file, remove := strings.Index(out, "install claude npm"), strings.Index(out, "create "), strings.Index(out, "remove codex npm")
-	if install < 0 || file <= install || remove <= file {
-		t.Errorf("actions not ordered install, files, remove:\n%s", out)
+	install, remove, file := strings.Index(out, "claude npm"), strings.Index(out, "codex npm"), strings.Index(out, "+ created")
+	if install < 0 || remove <= install || file <= remove {
+		t.Errorf("screen not ordered install, remove, files:\n%s", out)
+	}
+	if dry {
+		return
+	}
+	if len(order) != 2 || !strings.HasSuffix(order[0], "files=false") || !strings.HasSuffix(order[1], "files=true") {
+		t.Errorf("operations not ordered install, files, remove: %q", order)
 	}
 }
 
@@ -385,7 +399,7 @@ func TestApplyInstallFailureStillWritesAndPrunes(t *testing.T) {
 	if code := e.run("apply", "-prune", "-file", p); code != 1 {
 		t.Fatalf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
-	for _, want := range []string{"error install claude\n", "create ", "remove codex npm\n"} {
+	for _, want := range []string{"✗ error install claude\n", "+ created", "✓ removed codex npm\n"} {
 		if !strings.Contains(e.out.String(), want) {
 			t.Errorf("missing %q in %s", want, e.out)
 		}
@@ -422,7 +436,7 @@ func TestApplyExplicitEmptyPrunesOnlyRecordedCLIs(t *testing.T) {
 	e.deps.Installer = &fakeInstaller{}
 	seedInstallState(t, e, config.Codex)
 	p := e.writeConfig(t, "schema_version = 1\nharnesses = []\n[install]\nprune = true\n")
-	if code := e.run("apply", "-file", p); code != 0 || e.out.String() != "remove codex npm\n" {
+	if code := e.run("apply", "-file", p); code != 0 || !strings.Contains(e.out.String(), "✓ removed codex npm\n") || strings.Contains(e.out.String(), "claude") {
 		t.Errorf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
 	st, err := harnesscli.LoadState(installStatePath(e))
