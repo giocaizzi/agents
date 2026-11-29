@@ -186,6 +186,32 @@ Risks:
 - `render`/`apply` JSON carries file content and diffs, which may include secrets from `${ENV}` expansion: JSON follows exactly what text mode prints, nothing more; document it.
 - `-json` payloads become a public contract: pre-1.0 per `semver` so additive-only is a convention, not a promise; say so in `docs/cli.md`.
 
+## 5b. Scope addition: `render`, `prompt`, `config show` and the console audit
+
+**TTY-only decoration.** `render`, `prompt show`, `prompt matrix`, `prompt check` and the `config show` header become clear screens when stdout is a terminal: a styled metadata block (blue heading, `KV` lines such as `owner`, `format`, `managed keys`, `profile`, `harness`, layers) and a section header above each raw body. When stdout is not a terminal (`Style` empty and writer not a TTY) the output is byte-identical to today's body-only output, so pipes and redirects stay copy-pasteable. The decision uses one new predicate `term.IsTTY(w)`; `NO_COLOR` alone removes colour but keeps the metadata block (only a non-TTY removes decoration). Bodies are never indented, coloured or wrapped. `-json` on `render` carries the metadata and the body as fields.
+
+- `render`: per target `── <path> ──` header block (`owner`, `format`, managed-key summary), then the raw body.
+- `prompt show`: header block (`profile`, `harness`, `layers` composed, byte count), then the raw text.
+- `prompt matrix` / `prompt check`: heading, `Table` / grouped `✓ ! ✗` list, summary line (these are pure display, decorated on any writer like other tables).
+- `config show`: the `# files/profile/harnesses` comment lines are already TOML-safe comments; on a TTY they become the `KV` block, off a TTY they stay as the same `#` lines (still a valid TOML file when piped).
+
+**Console audit.** `grep fmt.Fprint*/Print*, os.Stdout/Stderr` over non-test code gives these owners; each is assigned to a unit or deliberately left raw.
+
+| Owner | Disposition |
+|---|---|
+| `internal/cli/{models,models_tiers,plugins,plugins_update,harness,mcp,apply,render,prompt,init,config_cmd,check,features,usage,doctor,doctor_render,cli,usage_render}.go` | user-facing display: routed through `term` by U1-U7 as listed in section 5 |
+| `internal/cli/help.go` | already a styled help tree; adopts `Heading`/`Section` only if it removes duplication (U8), output unchanged |
+| `internal/catalog/{render,tier,catalog}.go` | `WriteTerminal` is display (U2); `tier.go`/`catalog.go` hits are `Errorf`/string building, left |
+| `internal/doctor/*`, `internal/provider/provider.go`, `internal/harnesscli/*`, `internal/harness/codex.go`, `internal/apply/{diff,tomlspan}.go`, `internal/mcpsync`, `internal/pluginmgmt` | `fmt.Fprint*` here writes to builders, hashes or diff text, or returns errors, not to the console: the unit that owns the caller checks each hit and either moves the printing up into `internal/cli` (a package below `cli` must not import `term` styling decisions, `internal/arch`) or leaves it. U0 lists the verdict per file in the plan table |
+| `internal/feature/markdown.go` | generates `docs/features.md`, machine output: left raw |
+| `internal/apply/diff.go` | produces the diff text; colouring of `+`/`-` lines is done by the caller (U4) on a TTY only |
+| `internal/term/*` | the helpers themselves |
+| `cmd/agents` | no printing |
+
+Deliberately raw (never decorated): `config schema`, `config init -print`, `-json` documents, the body of `render` and `prompt show`, `internal/feature/markdown.go`, diff text when not a TTY. A new `internal/arch` test fails when a non-test file under `internal/cli` writes to `d.Stdout`/`d.Stderr` with a hand-built ANSI escape instead of the `term` helpers.
+
+Unit impact: U0 adds `term.IsTTY` and the arch test; U4 owns `render` header blocks; U6 owns `prompt` screens and `config show` header; U0 or the unit owning each package confirms the audit table rows marked "checks each hit".
+
 ## 6. Decisions (taken by the user)
 
 1. Flag spelling: keep `-json` (`--json` also works).
