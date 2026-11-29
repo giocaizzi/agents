@@ -24,16 +24,22 @@ const (
 // stdinPath is the -file value that reads the config from stdin.
 const stdinPath = "-"
 
+const (
+	configFormatTOML = "toml"
+	configFormatYAML = "yaml"
+)
+
 // configFlags are the flags of every command that reads the configuration.
 type configFlags struct {
-	file, profile, harnesses string
+	file, format, profile, harnesses string
 }
 
-// addConfigFlags registers -file, -profile and -harnesses on fs. It reads no
+// addConfigFlags registers the shared config flags on fs. It reads no
 // environment: help must render without it.
 func addConfigFlags(fs *flag.FlagSet) *configFlags {
 	f := &configFlags{}
-	fs.StringVar(&f.file, "file", "", "config file (default: $AGENTS_CONFIG, else the user config.toml); - reads stdin")
+	fs.StringVar(&f.file, "file", "", "config file (.toml, .yaml or .yml) (default: $AGENTS_CONFIG, else the user config); - reads stdin")
+	fs.StringVar(&f.format, "format", configFormatTOML, "config format for -file -: toml or yaml")
 	fs.StringVar(&f.profile, "profile", "", "profile to select (overrides $AGENTS_PROFILE and the profile key)")
 	fs.StringVar(&f.harnesses, "harnesses", "", "comma-separated harnesses to configure (overrides $AGENTS_HARNESSES)")
 	return f
@@ -46,6 +52,7 @@ func (d Deps) loadConfig(f *configFlags) (*config.Resolved, error) {
 		GOOS:       d.GOOS,
 		Home:       d.home(),
 		ConfigPath: f.file,
+		Format:     f.format,
 		Profile:    f.profile,
 	}
 	if f.harnesses != "" {
