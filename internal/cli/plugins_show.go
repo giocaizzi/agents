@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -88,25 +89,21 @@ func (d Deps) pluginsShow(ctx context.Context, args []string, run runner, now fu
 
 	st.Heading(d.Stdout, cmd, "plugin configuration and registry checkout", "")
 	renderSection(d.Stdout, st, "Config", rows, "plugins")
+	fmt.Fprintln(d.Stdout)
 	st.Section(d.Stdout, "Registry")
 	pull := "never"
 	if reg.LastPulledAt != nil {
 		pull = usg.HumanDuration(now().Sub(*reg.LastPulledAt)) + " ago"
 	}
-	st.KV(d.Stdout, [][2]string{
-		{kvSource, dashIfEmpty(reg.Source)},
-		{"checkout", dashIfEmpty(sanitize(reg.Checkout))},
-		{"revision", dashIfEmpty(sanitize(reg.Revision))},
-		{"last pull", pull},
+	indent(d.Stdout, func(w io.Writer) {
+		st.KV(w, [][2]string{
+			{kvSource, dashDim(st, reg.Source)},
+			{"checkout", dashDim(st, sanitize(reg.Checkout))},
+			{"revision", dashDim(st, sanitize(reg.Revision))},
+			{"last pull", pull},
+		})
 	})
 	return 0
-}
-
-func dashIfEmpty(s string) string {
-	if s == "" {
-		return "—"
-	}
-	return s
 }
 
 // showPlugin renders the detail of one plugin: what plugins list shows for it
@@ -137,17 +134,20 @@ func (d Deps) showPlugin(ctx context.Context, st term.Style, setup pluginSetup, 
 	if p.IsStandalone {
 		kind = "standalone"
 	}
-	upstream := dashIfEmpty(p.UpstreamVersion)
+	upstream := dashDim(st, p.UpstreamVersion)
 	if p.UpstreamStale {
 		upstream += " ?"
 	}
 	st.Heading(d.Stdout, cmd, sanitize(p.Name), "")
 	st.Section(d.Stdout, "Plugin")
-	st.KV(d.Stdout, [][2]string{
-		{"kind", kind},
-		{kvSource, dashIfEmpty(sanitize(p.Source))},
-		{"upstream", upstream},
+	indent(d.Stdout, func(w io.Writer) {
+		st.KV(w, [][2]string{
+			{"kind", kind},
+			{kvSource, dashDim(st, sanitize(p.Source))},
+			{"upstream", upstream},
+		})
 	})
+	fmt.Fprintln(d.Stdout)
 	st.Section(d.Stdout, "Harnesses")
 	trows := make([][]string, 0, len(setup.targets))
 	for _, h := range setup.targets {
@@ -166,7 +166,8 @@ func (d Deps) showPlugin(ctx context.Context, st term.Style, setup pluginSetup, 
 		}
 		trows = append(trows, []string{h, state, installed})
 	}
-	st.Table(d.Stdout, []string{strings.ToUpper(commandHarness), "STATE", "INSTALLED"}, trows)
+	tiersTable(d.Stdout, st, []string{strings.ToUpper(commandHarness), "STATE", "INSTALLED"}, trows)
+	fmt.Fprintln(d.Stdout)
 	renderSection(d.Stdout, st, "Config", mine, "plugins")
 	return 0
 }

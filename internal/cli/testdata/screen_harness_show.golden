@@ -1,7 +1,7 @@
 agents harness show   claude, pi
 
   Harness
-  none
+    none
 
   Install
     enabled        true   default

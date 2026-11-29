@@ -29,25 +29,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 		return d.fail(fs.Name(), err)
 	}
 
-	findings := d.validate(r)
-	findings = append(findings, d.installFindings(ctx, r)...)
-	findings = append(findings, d.pluginFindings(ctx, r)...)
-	findings = append(findings, d.modelFindings(r)...)
-	findings = append(findings, d.featureFindings(r, *verbose || *asJSON)...)
-	plan, err := d.renderPlan(r)
-	if err != nil {
-		findings = append(findings, finding.New("render", "%v", err))
-	}
-	for _, w := range plan.Warnings {
-		findings = append(findings, finding.Warn("render", "%s", w))
-	}
-	for _, n := range plan.Notes {
-		findings = append(findings, finding.Note("render", "%s", n))
-	}
-	if *live {
-		findings = append(findings, liveFindings(r, plan.Targets)...)
-	}
-	sortFindings(findings)
+	findings := d.checkFindings(ctx, r, *verbose || *asJSON, *live)
 
 	if *asJSON {
 		if err := writeFindingsJSON(d, findings); err != nil {
@@ -60,6 +42,32 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 		return exitFindings
 	}
 	return exitOK
+}
+
+// checkFindings is the validation shared by check and config edit: config,
+// install, plugins, models, features and the render plan, plus the native
+// files that differ when live is set. Sorted.
+func (d Deps) checkFindings(ctx context.Context, r *config.Resolved, verbose, live bool) []finding.Finding {
+	findings := d.validate(r)
+	findings = append(findings, d.installFindings(ctx, r)...)
+	findings = append(findings, d.pluginFindings(ctx, r)...)
+	findings = append(findings, d.modelFindings(r)...)
+	findings = append(findings, d.featureFindings(r, verbose)...)
+	plan, err := d.renderPlan(r)
+	if err != nil {
+		findings = append(findings, finding.New("render", "%v", err))
+	}
+	for _, w := range plan.Warnings {
+		findings = append(findings, finding.Warn("render", "%s", w))
+	}
+	for _, n := range plan.Notes {
+		findings = append(findings, finding.Note("render", "%s", n))
+	}
+	if live {
+		findings = append(findings, liveFindings(r, plan.Targets)...)
+	}
+	sortFindings(findings)
+	return findings
 }
 
 // liveFindings compares the native files with what apply would write.
@@ -139,25 +147,6 @@ func renderFindings(w io.Writer, st term.Style, fs []finding.Finding, cmd, subti
 	}
 	fmt.Fprintln(w)
 	st.Summary(w, ok, counts[1], counts[0])
-}
-
-func (d Deps) printFindings(fs []finding.Finding) {
-	st := term.NewStyle(d.Stdout, d.Getenv)
-	if len(fs) == 0 {
-		fmt.Fprintf(d.Stdout, "%s✓%s config ok\n", st.G, st.O)
-		return
-	}
-	for _, f := range fs {
-		color, mark := st.R, "✗"
-		switch f.Severity {
-		case finding.Warning:
-			color, mark = st.Y, "!"
-		case finding.Info:
-			color, mark = st.D, "·"
-		case finding.Error:
-		}
-		fmt.Fprintf(d.Stdout, "%s%s%s %s\n", color, mark, st.O, f)
-	}
 }
 
 func writeFindingsJSON(d Deps, fs []finding.Finding) error {

@@ -25,7 +25,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 		return d.fail(fs.Name(), err)
 	}
 	if findings := d.validate(r); finding.HasErrors(findings) {
-		return d.failFindings(findings, *asJSON)
+		return d.failFindings(commandApply, findings, *asJSON)
 	}
 	plan, err := d.renderPlan(r)
 	for _, w := range plan.Warnings {

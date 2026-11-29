@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/giocaizzi/agents/internal/term"
 )
@@ -28,6 +29,16 @@ func nonNil[T any](s []T) []T {
 		return []T{}
 	}
 	return s
+}
+
+// indent runs fn and writes what it prints two spaces deeper, so a KV block
+// or a table sits under its section title (Section's content is indented four).
+func indent(w io.Writer, fn func(io.Writer)) {
+	var b strings.Builder
+	fn(&b)
+	for line := range strings.Lines(b.String()) {
+		fmt.Fprint(w, "  "+line)
+	}
 }
 
 // tty reports whether w is a terminal, through Deps.IsTTY when set. Raw-body

@@ -264,5 +264,5 @@ func managedSummary(t apply.Target) string {
 		return "no managed keys"
 	}
 	keys := slices.Sorted(maps.Keys(m))
-	return fmt.Sprintf("%d keys: %s", len(keys), strings.Join(keys, ", "))
+	return fmt.Sprintf("%d %s: %s", len(keys), plural(len(keys), "key", "keys"), strings.Join(keys, ", "))
 }

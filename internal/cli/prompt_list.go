@@ -69,6 +69,7 @@ func (d Deps) runPromptList(args []string) int {
 	st.Heading(d.Stdout, "prompt list", "instruction layers", "")
 	st.Section(d.Stdout, "Layers")
 	if len(layers) == 0 {
+		fmt.Fprint(d.Stdout, "  ")
 		st.Empty(d.Stdout, "")
 	} else {
 		table := make([][]string, 0, len(layers))
@@ -79,7 +80,7 @@ func (d Deps) runPromptList(args []string) int {
 			}
 			table = append(table, []string{st.M + sanitize(l.Name) + st.O, sanitize(l.File), glyph, size, usedByText(l.UsedBy)})
 		}
-		st.Table(d.Stdout, []string{"NAME", "FILE", "EXISTS", "BYTES", "USED BY"}, table)
+		tiersTable(d.Stdout, st, []string{"NAME", "FILE", "EXISTS", "BYTES", "USED BY"}, table)
 	}
 	fmt.Fprintln(d.Stdout)
 	renderSection(d.Stdout, st, "Config", rows, "instructions")

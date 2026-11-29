@@ -120,7 +120,7 @@ Stdout is one result screen, shared with `mcp sync`: a `Harness CLIs` section wi
 | `✗ refused <path>` | A symlinked file target is refused (exit 1) |
 | `✗ error <path>` | Native file operation failed (exit 1) |
 
-The diff of a dry run is the engine's text byte for byte when colour is off; with colour it is indented, `+` lines green and `-` lines red. A CLI whose ownership no longer matches reports `drift` and is forgotten, the CLI is left alone (exit 0). Present CLIs are not listed during `apply`; inspect them with `agents harness status`.
+The diff of a dry run is the engine's text byte for byte when stdout is not a terminal; on a terminal it is indented, and with colour `+` lines are green and `-` lines red. A CLI whose ownership no longer matches reports `drift` and is forgotten, the CLI is left alone (exit 0). Present CLIs are not listed during `apply`; inspect them with `agents harness status`.
 
 `-json` prints exactly what the screen prints, nothing more, because a diff can come from `${ENV}` expansion and stays redacted:
 

@@ -6,7 +6,6 @@ import (
 	"io"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/harness"
@@ -184,9 +183,5 @@ func printTiers(d Deps, rep tiersReport) {
 
 // tiersTable writes a table two spaces deeper than its section title.
 func tiersTable(w io.Writer, st term.Style, header []string, rows [][]string) {
-	var b strings.Builder
-	st.Table(&b, header, rows)
-	for line := range strings.Lines(b.String()) {
-		fmt.Fprint(w, "  "+line)
-	}
+	indent(w, func(w io.Writer) { st.Table(w, header, rows) })
 }

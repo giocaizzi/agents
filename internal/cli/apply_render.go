@@ -286,13 +286,13 @@ func (d Deps) emitApply(v applyView, asJSON bool) int {
 
 // failFindings prints the findings that stopped a run: on stdout as check
 // does, or on stderr in -json mode so that stdout stays empty.
-func (d Deps) failFindings(findings []finding.Finding, asJSON bool) int {
+func (d Deps) failFindings(cmd string, findings []finding.Finding, asJSON bool) int {
 	sortFindings(findings)
-	out := d
+	w := d.Stdout
 	if asJSON {
-		out.Stdout = d.Stderr
+		w = d.Stderr
 	}
-	out.printFindings(findings)
+	renderFindings(w, term.NewStyle(w, d.Getenv), findings, cmd, "", "config ok", 0)
 	return exitFindings
 }
 

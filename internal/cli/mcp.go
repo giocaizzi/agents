@@ -77,7 +77,7 @@ func (d Deps) runMCPSync(_ context.Context, args []string) int {
 	}
 
 	if findings := config.ValidateWorkspaces(r.Config, d.home(), d.Getenv, os.Stat); finding.HasErrors(findings) {
-		return d.failFindings(findings, *asJSON)
+		return d.failFindings("mcp sync", findings, *asJSON)
 	}
 	plan, err := harness.RenderWorkspaces(r, d.harnessEnv(r))
 	if err != nil {
