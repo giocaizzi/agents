@@ -181,7 +181,7 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 	}
 	st.KV(w, [][2]string{
 		{"selected", doc.CLI.Selected},
-		{"source", dash(doc.CLI.Source)},
+		{kvSource, dash(doc.CLI.Source)},
 		{"version", dash(doc.CLI.Version)},
 		{"method", dash(doc.CLI.Method)},
 		{"recorded method", dash(doc.CLI.RecordedMethod)},

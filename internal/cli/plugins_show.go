@@ -94,7 +94,7 @@ func (d Deps) pluginsShow(ctx context.Context, args []string, run runner, now fu
 		pull = usg.HumanDuration(now().Sub(*reg.LastPulledAt)) + " ago"
 	}
 	st.KV(d.Stdout, [][2]string{
-		{"source", dashIfEmpty(reg.Source)},
+		{kvSource, dashIfEmpty(reg.Source)},
 		{"checkout", dashIfEmpty(sanitize(reg.Checkout))},
 		{"revision", dashIfEmpty(sanitize(reg.Revision))},
 		{"last pull", pull},
@@ -145,7 +145,7 @@ func (d Deps) showPlugin(ctx context.Context, st term.Style, setup pluginSetup, 
 	st.Section(d.Stdout, "Plugin")
 	st.KV(d.Stdout, [][2]string{
 		{"kind", kind},
-		{"source", dashIfEmpty(sanitize(p.Source))},
+		{kvSource, dashIfEmpty(sanitize(p.Source))},
 		{"upstream", upstream},
 	})
 	st.Section(d.Stdout, "Harnesses")

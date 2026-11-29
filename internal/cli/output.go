@@ -49,3 +49,6 @@ func (d Deps) fail(cmd string, err error) int {
 
 // answerYes is the word for a true cell or a confirmed prompt.
 const answerYes = "yes"
+
+// kvSource is the key of a KV line that names where something comes from.
+const kvSource = "source"
