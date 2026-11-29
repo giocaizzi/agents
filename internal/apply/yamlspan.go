@@ -286,9 +286,9 @@ func patchYAMLValue(vn *yaml.Node, lv, mv any) (*yaml.Node, error) {
 	return nv, nil
 }
 
-// maskYAML replaces the value of every key that managed rejects with a marker,
-// so a diff shows the structure without unmanaged values.
-func maskYAML(src string, managed func(path []string) bool) (string, error) {
+// maskYAML replaces the value of every key for which mask returns a marker
+// with it, so a diff shows the structure without the values.
+func maskYAML(src string, mask func(path []string) string) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
 		return "", fmt.Errorf("scan yaml: %w", err)
@@ -298,26 +298,26 @@ func maskYAML(src string, managed func(path []string) bool) (string, error) {
 	}
 	root := doc.Content[0]
 	if root.Kind == yaml.MappingNode {
-		maskYAMLMapping(root, nil, managed)
+		maskYAMLMapping(root, nil, mask)
 	}
 	return encodeYAMLNode(&doc)
 }
 
-func maskYAMLMapping(m *yaml.Node, path []string, managed func(path []string) bool) {
+func maskYAMLMapping(m *yaml.Node, path []string, mask func(path []string) string) {
 	for i := 0; i+1 < len(m.Content); i += 2 {
 		k := m.Content[i].Value
 		vn := m.Content[i+1]
 		p := append(append([]string(nil), path...), k)
 		if vn.Kind == yaml.MappingNode && len(vn.Content) > 0 {
-			maskYAMLMapping(vn, p, managed)
+			maskYAMLMapping(vn, p, mask)
 			continue
 		}
-		if !managed(p) {
+		if mk := mask(p); mk != "" {
 			m.Content[i+1] = &yaml.Node{
 				Kind:  yaml.ScalarNode,
 				Tag:   tagStr,
 				Style: yaml.DoubleQuotedStyle,
-				Value: unmanagedMark,
+				Value: mk,
 			}
 		}
 	}

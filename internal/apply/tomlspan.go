@@ -401,17 +401,20 @@ func inlineTOML(v any) (string, error) {
 	}
 }
 
-// maskTOML replaces the value of every key that managed rejects with a
-// marker, so a diff of the result shows the structure without the values.
-func maskTOML(src string, managed func(path []string) bool) (string, error) {
+// maskTOML replaces the value of every key for which mask returns a marker
+// with it, so a diff of the result shows the structure without the values.
+func maskTOML(src string, mask func(path []string) string) (string, error) {
 	entries, err := scanTOML(src)
 	if err != nil {
 		return "", err
 	}
 	var edits []edit
 	for _, e := range entries {
-		if e.kind == 'k' && !managed(e.path) {
-			edits = append(edits, edit{e.valStart, e.valEnd, `"` + unmanagedMark + `"`})
+		if e.kind != 'k' {
+			continue
+		}
+		if mk := mask(e.path); mk != "" {
+			edits = append(edits, edit{e.valStart, e.valEnd, `"` + mk + `"`})
 		}
 	}
 	return applyEdits(src, edits)

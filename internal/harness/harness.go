@@ -117,7 +117,8 @@ func (b *builder) add(t apply.Target) {
 		return
 	}
 	b.seen[t.Path] = true
-	t.Sensitive = mergeSensitive(t.Sensitive, b.sensitiveIn(t.Managed), b.literalIn(t.Managed))
+	t.Sensitive = mergeSensitive(t.Sensitive, b.sensitiveIn(t.Managed))
+	t.Literal = mergeSensitive(t.Literal, b.literalIn(t.Managed))
 	b.targets = append(b.targets, t)
 }
 
@@ -151,18 +152,6 @@ func (b *builder) sensitiveIn(managed any) []string {
 // config.Secrets) that managed content holds.
 func (b *builder) literalIn(managed any) []string {
 	return secretsIn(config.Secrets(b.cfg), managed)
-}
-
-// secretsIn returns the values that the text of managed holds.
-func secretsIn(values []string, managed any) []string {
-	var out []string
-	text := fmt.Sprint(managed)
-	for _, v := range values {
-		if strings.Contains(text, v) {
-			out = append(out, v)
-		}
-	}
-	return out
 }
 
 // mergeSensitive joins value lists, sorted and without duplicates.

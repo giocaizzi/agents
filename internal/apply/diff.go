@@ -40,9 +40,19 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 			}
 			return false
 		}
+		secret := t.secretPaths(oldText, newText)
+		mask := func(path []string) string {
+			switch {
+			case !isManaged(path):
+				return unmanagedMark
+			case secret[pathKey(path)]:
+				return redactedMark
+			}
+			return ""
+		}
 		var errA, errB error
-		a, errA = maskText(t.Format, oldText, isManaged)
-		b, errB = maskText(t.Format, newText, isManaged)
+		a, errA = maskText(t.Format, oldText, mask)
+		b, errB = maskText(t.Format, newText, mask)
 		if errA != nil || errB != nil {
 			return "(diff unavailable: the file could not be scanned)\n"
 		}
@@ -52,7 +62,7 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 	return unifiedDiff(t.Path, a, b, func(kind byte, line string) string {
 		line = redactWith(line, secrets, redactedMark)
 		if kind == '-' {
-			line = maskRetired(t.Format, line, retired)
+			line = maskWhole(t.Format, line, retired, removedMark)
 		}
 		return line
 	})
@@ -108,27 +118,63 @@ func collectRotated(m, l any, hasSecret func(string) bool, out *[]string) {
 	}
 }
 
-// maskRetired replaces, on a removed line, each retired value written as a
-// whole JSON, TOML or YAML string with «removed». Matching the quoted or
-// YAML-value form keeps a short value from altering other text on the line.
-func maskRetired(f Format, line string, retired []string) string {
-	var args []string
-	for _, v := range retired {
-		toml := tomlString(v)
-		forms := []string{`"` + jsonInner(v, false) + `"`, `"` + jsonInner(v, true) + `"`, toml}
-		for _, form := range forms {
-			args = append(args, form, `"`+removedMark+`"`)
+// maskWhole replaces, in text, each value written as a whole JSON, TOML or
+// YAML string with the mark in quotes. Matching the quoted or YAML-value form
+// keeps a short value from altering keys, identifiers and other words; a
+// quoted form followed by a colon or an equals sign is a key and is kept.
+func maskWhole(f Format, text string, values []string, mark string) string {
+	var forms []string
+	for _, v := range values {
+		if v == "" {
+			continue
 		}
+		forms = append(forms, `"`+jsonInner(v, false)+`"`, `"`+jsonInner(v, true)+`"`, tomlString(v))
 		if f == YAML {
-			args = append(args, "'"+strings.ReplaceAll(v, "'", "''")+"'", `"`+removedMark+`"`)
-			args = append(args, ": "+v+"\n", `: "`+removedMark+"\"\n")
-			args = append(args, "- "+v+"\n", `- "`+removedMark+"\"\n")
+			forms = append(forms, "'"+strings.ReplaceAll(v, "'", "''")+"'", ": "+v+"\n", "- "+v+"\n")
 		}
 	}
-	if len(args) == 0 {
-		return line
+	if len(forms) == 0 {
+		return text
 	}
-	return strings.NewReplacer(args...).Replace(line)
+	slices.SortStableFunc(forms, func(a, b string) int { return len(b) - len(a) })
+	var sb strings.Builder
+	for i := 0; i < len(text); {
+		n := 0
+		for _, form := range forms {
+			if strings.HasPrefix(text[i:], form) && !isKey(form, text[i+len(form):]) {
+				n = len(form)
+				sb.WriteString(replacement(form, mark))
+				break
+			}
+		}
+		if n == 0 {
+			sb.WriteByte(text[i])
+			n = 1
+		}
+		i += n
+	}
+	return sb.String()
+}
+
+// isKey reports whether a quoted form followed by rest is a key: a colon or
+// an equals sign follows it.
+func isKey(form, rest string) bool {
+	if strings.HasPrefix(form, ":") || strings.HasPrefix(form, "-") {
+		return false
+	}
+	rest = strings.TrimLeft(rest, " \t")
+	return strings.HasPrefix(rest, ":") || strings.HasPrefix(rest, "=")
+}
+
+// replacement is the marked text that stands in for form.
+func replacement(form, mark string) string {
+	switch {
+	case strings.HasPrefix(form, ": "):
+		return `: "` + mark + "\"\n"
+	case strings.HasPrefix(form, "- "):
+		return `- "` + mark + "\"\n"
+	}
+	return `"` + mark + `"`
 }
 
 // retiredValues returns the string leaves that managed paths held in oldText
@@ -182,19 +228,19 @@ func stringLeaves(v any, out []string) []string {
 	return out
 }
 
-// maskText replaces the values of unmanaged keys in text with a marker.
-func maskText(f Format, text string, managed func([]string) bool) (string, error) {
+// maskText replaces the value of each key for which mask returns a marker.
+func maskText(f Format, text string, mask func([]string) string) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return text, nil
 	}
 	switch f {
 	case TOML:
-		return maskTOML(text, managed)
+		return maskTOML(text, mask)
 	case YAML:
-		return maskYAML(text, managed)
+		return maskYAML(text, mask)
 	case JSON, JSONC, Text:
 	}
-	return maskJSON(text, managed)
+	return maskJSON(text, mask)
 }
 
 // RedactedMark is the text that stands in for a secret value.

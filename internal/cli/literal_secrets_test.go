@@ -129,39 +129,60 @@ const shortSecretConfig = `schema_version = 1
 harnesses = ["claude"]
 [mcp.servers.docs]
 command = "docs-mcp"
-env = { TOKEN = "` + litEnv + `", MODE = "s" }
+env = { TOKEN = "` + litEnv + `", MODE = "s", DEBUG = "1", TRANSPORT_HINT = "stdio" }
 `
 
-// A short literal env value (DEBUG = "1", MODE = "s") is still classified as a
-// secret, but it must not mark targets that merely contain its characters as
-// sensitive, nor mangle keys and unrelated values in render and diff output.
-// harness.secretsIn matches literal values as substrings of fmt.Sprint(managed)
-// and apply.Redact replaces substrings, so MODE = "s" redacts every "s" in
-// every target and marks every target sensitive.
+// checkShortSecretOutput runs args on shortSecretConfig and checks that keys,
+// types and unrelated values stay intact next to the redacted short values.
+func checkShortSecretOutput(t *testing.T, args []string) {
+	t.Helper()
+	e := newStdEnv(t, "")
+	cfg := e.writeConfig(t, shortSecretConfig)
+	if code := e.run(append(args, "-file", cfg)...); code != 0 {
+		t.Fatalf("exit = %d, stderr = %s", code, e.errOut)
+	}
+	out := e.out.String()
+	assertNoLiterals(t, "stdout", out, litEnv)
+	for _, want := range []string{"permissions", "mcpServers", "docs-mcp", "stdio", "redacted"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "permi«") || strings.Contains(out, "«redacted»cp") {
+		t.Errorf("a key was mangled:\n%s", out)
+	}
+}
+
+// A short literal env value (DEBUG = "1", MODE = "s") is redacted at its key
+// only: keys, types and unrelated values that contain or equal its text stay
+// intact in render and diff output.
 func TestLiteralSecretsShortValuesRender(t *testing.T) {
 	t.Parallel()
-	t.Run("xfail: a one-letter env value mangles render -full", func(t *testing.T) {
+	for _, args := range [][]string{{"render", "-full"}, {"render", "-full", "-json"}, {"apply", "-n"}, {"apply", "-n", "-json"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			checkShortSecretOutput(t, args)
+		})
+	}
+	t.Run("render -full leaves", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("xfail: short literal secrets redact substrings of keys and unrelated values")
 		e := newStdEnv(t, "")
 		cfg := e.writeConfig(t, shortSecretConfig)
 		if code := e.run("render", "-full", "-file", cfg); code != 0 {
 			t.Fatalf("render exit = %d, stderr = %s", code, e.errOut)
 		}
-		for _, want := range []string{`"permissions"`, `"mcpServers"`, `"docs-mcp"`} {
+		for _, want := range []string{`"type": "stdio"`, `"MODE": "«redacted»"`, `"DEBUG": "«redacted»"`, `"TRANSPORT_HINT": "«redacted»"`} {
 			if !strings.Contains(e.out.String(), want) {
 				t.Errorf("render -full lacks %s:\n%s", want, e.out)
 			}
 		}
-		assertNoLiterals(t, "render -full", e.out.String(), litEnv)
 	})
 }
 
 func TestLiteralSecretsShortValuesKeepModes(t *testing.T) {
 	t.Parallel()
-	t.Run("xfail: a one-letter env value tightens a file that holds no secret", func(t *testing.T) {
+	t.Run("settings.json keeps its mode", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("xfail: every target whose text contains the short value gets Sensitive set, so apply chmods ~/.claude/settings.json to 0600")
 		if runtime.GOOS == "windows" {
 			t.Skip("file modes are not enforced on Windows")
 		}
@@ -186,6 +207,13 @@ func TestLiteralSecretsShortValuesKeepModes(t *testing.T) {
 		}
 		if got := info.Mode().Perm(); got != 0o644 {
 			t.Errorf("settings.json holds no secret but its mode became %o, want 644", got)
+		}
+		info, err = os.Stat(filepath.Join(e.home, ".claude.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := info.Mode().Perm(); got != 0o600 {
+			t.Errorf(".claude.json holds literal secrets but its mode is %o, want 600", got)
 		}
 	})
 }

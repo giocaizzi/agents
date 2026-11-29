@@ -54,10 +54,41 @@ type Target struct {
 	// Every later deletion comes from the manifest, never from this list.
 	Legacy [][]string
 	// Sensitive holds expanded secret values this target carries; diffs
-	// print them redacted.
+	// print them redacted, wherever they occur in the text.
 	Sensitive []string
+	// Literal holds the secret values this target carries at a classified key
+	// (MCP env, headers, OAuth client id). They may be short, so they are
+	// redacted only as whole scalars, never inside other words.
+	Literal   []string
 	Mode      fs.FileMode // mode for a new file; 0 means 0o600
 	CheckOnly bool        // never written: compared only (drift)
+}
+
+// holdsSecrets reports whether the target carries a secret value, so its file
+// is kept private (0600).
+func (t Target) holdsSecrets() bool { return len(t.Sensitive) > 0 || len(t.Literal) > 0 }
+
+// Redact replaces the secrets of t in text, the managed content of t in its
+// format, with «redacted».
+func (t Target) Redact(text string) string {
+	text = redact(text, t.Sensitive)
+	if t.Format == Text || len(t.Literal) == 0 {
+		return text
+	}
+	secret := t.secretPaths(text)
+	if len(secret) == 0 {
+		return text
+	}
+	out, err := maskText(t.Format, text, func(path []string) string {
+		if secret[pathKey(path)] {
+			return redactedMark
+		}
+		return ""
+	})
+	if err != nil {
+		return maskWhole(t.Format, text, t.Literal, redactedMark)
+	}
+	return out
 }
 
 // Status is the outcome for one Target.

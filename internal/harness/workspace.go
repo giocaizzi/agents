@@ -126,7 +126,7 @@ func WorkspaceTargets(root string, servers map[string]mcpsync.ServerEntry, harne
 			Legacy:  workspaceLegacy(d),
 			Mode:    0o600, // a new file is private; git tracks no read bits
 
-			Sensitive: mergeSensitive(secretsIn(secrets, d.Managed)),
+			Literal: mergeSensitive(secretsIn(secrets, d.Managed)),
 		})
 	}
 	var warnings []string
