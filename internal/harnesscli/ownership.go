@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"hash"
 	"io"
 	"io/fs"
 	"os"
@@ -129,11 +130,16 @@ func fingerprint(name string) (string, error) {
 	if !fi.IsDir() && !fi.Mode().IsRegular() && fi.Mode()&(fs.ModeSymlink|fs.ModeIrregular) == 0 {
 		return "", errors.New("installation object has a special file type")
 	}
+	h := sha256.New()
+	if fi.Mode()&fs.ModeIrregular != 0 && fi.Mode()&fs.ModeSymlink == 0 {
+		// A Windows junction (mount point) is irregular and EvalSymlinks leaves
+		// it unresolved. Identify the link itself without opening or following it.
+		return linkFingerprint(h, name, fi)
+	}
 	resolved, err := filepath.EvalSymlinks(name)
 	if err != nil {
 		return "", fmt.Errorf("resolve installation: %w", err)
 	}
-	h := sha256.New()
 	fileID, err := fileIdentity(name, fi)
 	if err != nil {
 		return "", err
@@ -176,6 +182,21 @@ func fingerprint(name string) (string, error) {
 	if _, copyErr := io.Copy(h, f); copyErr != nil {
 		return "", fmt.Errorf("hash installation identity: %w", copyErr)
 	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// linkFingerprint identifies a reparse point by its path, mode, file id and
+// recorded target; it never reads the target's contents.
+func linkFingerprint(h hash.Hash, name string, fi fs.FileInfo) (string, error) {
+	target, err := os.Readlink(name)
+	if err != nil {
+		return "", fmt.Errorf("read installation link: %w", err)
+	}
+	fileID, err := fileIdentity(name, fi)
+	if err != nil {
+		return "", err
+	}
+	fmt.Fprintf(h, "link\x00%s\x00%d\x00%s\x00%s", name, fi.Mode(), fileID, target)
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
