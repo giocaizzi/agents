@@ -348,3 +348,28 @@ func TestScreenDoctorFixGolden(t *testing.T) {
 	renderFixes(&buf, term.Style{}, rep)
 	assertGolden(t, "screen_doctor_fix", buf.String())
 }
+
+func TestDoctorFixYesRefusesSymlinkedConfig(t *testing.T) {
+	t.Parallel()
+	d, out, errb, path := fixEnv(t, "agents.toml", fixTOML)
+	target := path + ".real"
+	if err := os.Rename(path, target); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, path); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	d = withTerminal(d, "", false)
+	if code := runDoctorFixed(t, d, "-fix", "-yes"); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, errb)
+	}
+	if got := readFile(t, target); got != fixTOML {
+		t.Errorf("symlink target changed:\n%s", got)
+	}
+	if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("link replaced: info %v, err %v", info, err)
+	}
+	if !strings.Contains(out.String(), "config file is a symlink") {
+		t.Errorf("stdout lacks the symlink reason:\n%s", out)
+	}
+}
