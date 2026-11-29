@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,7 +75,7 @@ func parseYAML(path string, data []byte) (map[string]any, lineIndex, error) {
 	if root.Kind == yaml.ScalarNode && root.ShortTag() == "!!null" {
 		return map[string]any{}, c.lines, nil
 	}
-	if root.Kind != yaml.MappingNode && !(root.Kind == yaml.AliasNode && root.Alias != nil && root.Alias.Kind == yaml.MappingNode) {
+	if resolveAlias(root).Kind != yaml.MappingNode {
 		return nil, nil, c.errAt(root, "the top level must be a mapping")
 	}
 	v, err := c.value(root, nil)
@@ -107,76 +109,69 @@ func (c *yamlConv) value(n *yaml.Node, path []string) (any, error) {
 	case yaml.MappingNode:
 		return c.mapping(n, path)
 	case yaml.SequenceNode:
-		out := make([]any, 0, len(n.Content))
-		for i, e := range n.Content {
-			sub := append(path[:len(path):len(path)], strconv.Itoa(i))
-			c.lines[pathKey(sub)] = e.Line
-			v, err := c.value(e, sub)
-			if err != nil {
-				return nil, err
-			}
-			if v == nil {
-				return nil, c.errAt(e, "null is not allowed in a list")
-			}
-			out = append(out, v)
-		}
-		return out, nil
+		return c.sequence(n, path)
 	case yaml.ScalarNode:
 		return c.scalar(n)
-	default:
-		return nil, c.errAt(n, "unsupported YAML node")
+	case yaml.DocumentNode:
 	}
+	return nil, c.errAt(n, "unsupported YAML node")
+}
+
+// child is path plus key, in a slice of its own.
+func child(path []string, key string) []string {
+	return append(slices.Clone(path), key)
+}
+
+func (c *yamlConv) sequence(n *yaml.Node, path []string) ([]any, error) {
+	out := make([]any, 0, len(n.Content))
+	for i, e := range n.Content {
+		sub := child(path, strconv.Itoa(i))
+		c.lines[pathKey(sub)] = e.Line
+		v, err := c.value(e, sub)
+		if err != nil {
+			return nil, err
+		}
+		if v == nil {
+			return nil, c.errAt(e, "null is not allowed in a list")
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+func isMergeKey(k *yaml.Node) bool {
+	return k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge"
+}
+
+// resolveAlias follows an alias to its anchored node.
+func resolveAlias(n *yaml.Node) *yaml.Node {
+	if n.Kind == yaml.AliasNode && n.Alias != nil {
+		return n.Alias
+	}
+	return n
 }
 
 func (c *yamlConv) mapping(n *yaml.Node, path []string) (map[string]any, error) {
 	out := make(map[string]any, len(n.Content)/2)
-	var merges []*yaml.Node
-	for i := 0; i+1 < len(n.Content); i += 2 {
-		if k := n.Content[i]; k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
-			merges = append(merges, n.Content[i+1])
-		}
-	}
-	// Merge sources first, the earliest winning; explicit keys override them.
-	for i := len(merges) - 1; i >= 0; i-- {
-		srcs := []*yaml.Node{merges[i]}
-		if merges[i].Kind == yaml.SequenceNode {
-			srcs = merges[i].Content
-		}
-		for j := len(srcs) - 1; j >= 0; j-- {
-			src := srcs[j]
-			if src.Kind == yaml.AliasNode && src.Alias != nil {
-				src = src.Alias
-			}
-			if src.Kind != yaml.MappingNode {
-				return nil, c.errAt(srcs[j], "a merge key needs a mapping or a list of mappings")
-			}
-			m, err := c.mapping(src, path)
-			if err != nil {
-				return nil, err
-			}
-			for k, v := range m {
-				out[k] = v
-			}
-		}
+	if err := c.applyMerges(n, path, out); err != nil {
+		return nil, err
 	}
 	seen := make(map[string]bool, len(n.Content)/2)
 	for i := 0; i+1 < len(n.Content); i += 2 {
-		k, v := n.Content[i], n.Content[i+1]
-		if k.Kind == yaml.AliasNode && k.Alias != nil {
-			k = k.Alias
-		}
-		if k.Kind == yaml.ScalarNode && k.ShortTag() == "!!merge" {
+		keyNode, v := n.Content[i], n.Content[i+1]
+		k := resolveAlias(keyNode)
+		if isMergeKey(k) {
 			continue
 		}
 		if k.Kind != yaml.ScalarNode || k.ShortTag() != "!!str" {
-			return nil, c.errAt(n.Content[i], "mapping keys must be strings; quote the key")
+			return nil, c.errAt(keyNode, "mapping keys must be strings; quote the key")
 		}
 		if seen[k.Value] {
-			return nil, c.errAt(n.Content[i], "duplicate key %q", k.Value)
+			return nil, c.errAt(keyNode, "duplicate key %q", k.Value)
 		}
 		seen[k.Value] = true
-		sub := append(path[:len(path):len(path)], k.Value)
-		c.lines[pathKey(sub)] = n.Content[i].Line
+		sub := child(path, k.Value)
+		c.lines[pathKey(sub)] = keyNode.Line
 		val, err := c.value(v, sub)
 		if err != nil {
 			return nil, err
@@ -188,6 +183,35 @@ func (c *yamlConv) mapping(n *yaml.Node, path []string) (map[string]any, error) 
 		out[k.Value] = val
 	}
 	return out, nil
+}
+
+// applyMerges copies the sources of every merge key of n into out, the earliest
+// source winning; explicit keys of n override them afterwards.
+func (c *yamlConv) applyMerges(n *yaml.Node, path []string, out map[string]any) error {
+	var merges []*yaml.Node
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		if isMergeKey(n.Content[i]) {
+			merges = append(merges, n.Content[i+1])
+		}
+	}
+	for _, merge := range slices.Backward(merges) {
+		srcs := []*yaml.Node{merge}
+		if merge.Kind == yaml.SequenceNode {
+			srcs = merge.Content
+		}
+		for _, src := range slices.Backward(srcs) {
+			target := resolveAlias(src)
+			if target.Kind != yaml.MappingNode {
+				return c.errAt(src, "a merge key needs a mapping or a list of mappings")
+			}
+			m, err := c.mapping(target, path)
+			if err != nil {
+				return err
+			}
+			maps.Copy(out, m)
+		}
+	}
+	return nil
 }
 
 func (c *yamlConv) scalar(n *yaml.Node) (any, error) {

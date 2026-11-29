@@ -3,6 +3,7 @@ package config_test
 import (
 	"bytes"
 	"encoding/json"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -60,6 +61,33 @@ func sameModel(t *testing.T, a, b *config.Resolved, fileA, fileB string) {
 	}
 }
 
+// yamlCopy writes the YAML form of the TOML fixture f to a temp config.yaml and
+// returns its path with the profiles the fixture declares ("" first).
+func yamlCopy(t *testing.T, f string) (string, []string) {
+	t.Helper()
+	raw, err := os.ReadFile(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if uerr := toml.Unmarshal(raw, &m); uerr != nil {
+		t.Fatal(uerr)
+	}
+	out, err := yaml.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if werr := os.WriteFile(path, out, 0o600); werr != nil {
+		t.Fatal(werr)
+	}
+	profiles := []string{""}
+	if pt, ok := m["profiles"].(map[string]any); ok {
+		profiles = append(profiles, slices.Sorted(maps.Keys(pt))...)
+	}
+	return path, profiles
+}
+
 func TestYAMLMatchesTOML(t *testing.T) {
 	t.Parallel()
 	files, err := filepath.Glob(filepath.Join("testdata", "valid", "*.toml"))
@@ -69,29 +97,7 @@ func TestYAMLMatchesTOML(t *testing.T) {
 	for _, f := range files {
 		t.Run(filepath.Base(f), func(t *testing.T) {
 			t.Parallel()
-			raw, err := os.ReadFile(f)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var m map[string]any
-			if uerr := toml.Unmarshal(raw, &m); uerr != nil {
-				t.Fatal(uerr)
-			}
-			out, err := yaml.Marshal(m)
-			if err != nil {
-				t.Fatal(err)
-			}
-			yamlPath := filepath.Join(t.TempDir(), "config.yaml")
-			if werr := os.WriteFile(yamlPath, out, 0o600); werr != nil {
-				t.Fatal(werr)
-			}
-			profiles := []string{""}
-			if pt, ok := m["profiles"].(map[string]any); ok {
-				for name := range pt {
-					profiles = append(profiles, name)
-				}
-			}
-			slices.Sort(profiles)
+			yamlPath, profiles := yamlCopy(t, f)
 			for _, goos := range []string{"darwin", "linux", "windows"} {
 				for _, profile := range profiles {
 					want, err := loadFile(t, f, goos, profile)
@@ -100,7 +106,7 @@ func TestYAMLMatchesTOML(t *testing.T) {
 					}
 					got, err := loadFile(t, yamlPath, goos, profile)
 					if err != nil {
-						t.Fatalf("%s/%q yaml: %v\n%s", goos, profile, err, out)
+						t.Fatalf("%s/%q yaml: %v", goos, profile, err)
 					}
 					sameModel(t, want, got, f, yamlPath)
 				}
@@ -299,14 +305,15 @@ func TestYAMLExplicitFormat(t *testing.T) {
 	}
 }
 
-func TestYAMLConversion(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name    string
-		yaml    string
-		check   func(t *testing.T, r *config.Resolved)
-		wantErr string
-	}{
+type yamlConversionCase struct {
+	name    string
+	yaml    string
+	check   func(t *testing.T, r *config.Resolved)
+	wantErr string
+}
+
+func yamlConversionCases() []yamlConversionCase {
+	return []yamlConversionCase{
 		{name: "empty file", yaml: ""},
 		{name: "comments only", yaml: "# nothing\n"},
 		{name: "null document", yaml: "~\n"},
@@ -383,30 +390,36 @@ func TestYAMLConversion(t *testing.T) {
 		{name: "merge of a scalar", yaml: "ui:\n  <<: 3\n", wantErr: "merge key needs a mapping"},
 		{name: "huge integer", yaml: "context:\n  max_tokens: 18446744073709551615\n", wantErr: "does not fit"},
 	}
-	for _, tt := range tests {
+}
+
+func (tt yamlConversionCase) run(t *testing.T) {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte(tt.yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r, err := loadFile(t, path, "linux", "")
+	if tt.wantErr != "" {
+		want := strings.Replace(tt.wantErr, "config.yaml", path, 1)
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %v, want it to contain %q", err, want)
+		}
+		return
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tt.check != nil {
+		tt.check(t, r)
+	}
+}
+
+func TestYAMLConversion(t *testing.T) {
+	t.Parallel()
+	for _, tt := range yamlConversionCases() {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			path := filepath.Join(t.TempDir(), "config.yaml")
-			if err := os.WriteFile(path, []byte(tt.yaml), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			r, err := loadFile(t, path, "linux", "")
-			if tt.wantErr != "" {
-				if err == nil {
-					t.Fatal("want an error")
-				}
-				want := strings.Replace(tt.wantErr, "config.yaml", path, 1)
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("err = %v, want it to contain %q", err, want)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if tt.check != nil {
-				tt.check(t, r)
-			}
+			tt.run(t)
 		})
 	}
 }

@@ -139,14 +139,14 @@ func (l *loader) loadUser(dirs Dirs) error {
 
 // defaultFiles are the file names of the default config directory, one format
 // each.
-var defaultFiles = []string{"config.toml", "config.yaml", "config.yml"}
+func defaultFiles() []string { return []string{"config.toml", "config.yaml", "config.yml"} }
 
 // loadDefault loads the one config file of dir; two or more are an error, none
 // leaves the defaults.
 func (l *loader) loadDefault(dir string) error {
 	var names []string
 	var data []byte
-	for _, name := range defaultFiles {
+	for _, name := range defaultFiles() {
 		b, err := l.opts.ReadFile(filepath.Join(dir, name))
 		if err != nil {
 			if errors.Is(err, fs.ErrNotExist) {
@@ -195,25 +195,14 @@ func (l *loader) formatOf(path string) string {
 // loadData decodes one config file strictly and layers it.
 func (l *loader) loadData(path string, data []byte, format string) error {
 	var m map[string]any
+	var err error
 	if format == formatYAML {
-		var lines lineIndex
-		var err error
-		if m, lines, err = parseYAML(path, data); err != nil {
-			return err
-		}
-		if err = decodeYAMLStrict(path, m, lines); err != nil {
-			return err
-		}
+		m, err = decodeYAMLFile(path, data)
 	} else {
-		var cfg Config
-		dec := toml.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
-		if err := dec.Decode(&cfg); err != nil {
-			return decodeError(path, err)
-		}
-		if err := toml.Unmarshal(data, &m); err != nil {
-			return decodeError(path, err)
-		}
+		m, err = decodeTOMLFile(path, data)
+	}
+	if err != nil {
+		return err
 	}
 	l.files = append(l.files, path)
 	l.apply(path, m)
@@ -423,4 +412,32 @@ func vscodeUserDir(opts Options) string {
 	default:
 		return filepath.Join(opts.Home, ".config", "Code", "User")
 	}
+}
+
+// decodeTOMLFile strictly decodes a TOML config file into its map.
+func decodeTOMLFile(path string, data []byte) (map[string]any, error) {
+	var cfg Config
+	dec := toml.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&cfg); err != nil {
+		return nil, decodeError(path, err)
+	}
+	var m map[string]any
+	if err := toml.Unmarshal(data, &m); err != nil {
+		return nil, decodeError(path, err)
+	}
+	return m, nil
+}
+
+// decodeYAMLFile strictly decodes a YAML config file into the map a TOML file
+// would give.
+func decodeYAMLFile(path string, data []byte) (map[string]any, error) {
+	m, lines, err := parseYAML(path, data)
+	if err != nil {
+		return nil, err
+	}
+	if err := decodeYAMLStrict(path, m, lines); err != nil {
+		return nil, err
+	}
+	return m, nil
 }
