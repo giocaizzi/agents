@@ -455,11 +455,12 @@ type PiSettings struct {
 
 // OMPSettings are the omp (oh-my-pi) settings.
 type OMPSettings struct {
-	DefaultModel         string         `json:"default_model,omitempty"          jsonschema:"description=Default model selector (provider/id)"                    toml:"default_model,omitempty"`
-	DefaultThinkingLevel string         `json:"default_thinking_level,omitempty" jsonschema:"description=Default thinking level"                                  toml:"default_thinking_level,omitempty"`
-	Extensions           []string       `json:"extensions,omitempty"             jsonschema:"description=omp extension packages or directories"                   toml:"extensions,omitempty"`
-	Settings             map[string]any `json:"settings,omitempty"               jsonschema:"description=Native settings merged as is (any key)"                  toml:"settings,omitempty"`
-	Instructions         []string       `json:"instructions,omitempty"           jsonschema:"description=Instruction layers composed for this harness (in order)" toml:"instructions,omitempty"`
+	DefaultModel         string            `json:"default_model,omitempty"          jsonschema:"description=Default model selector (provider/id)"                    toml:"default_model,omitempty"`
+	DefaultThinkingLevel string            `json:"default_thinking_level,omitempty" jsonschema:"description=Default thinking level"                                  toml:"default_thinking_level,omitempty"`
+	ModelRoles           map[string]string `json:"model_roles,omitempty"            jsonschema:"description=Model selector (provider/id[:level]) per omp model role" toml:"model_roles,omitempty"`
+	Extensions           []string          `json:"extensions,omitempty"             jsonschema:"description=omp extension packages or directories"                   toml:"extensions,omitempty"`
+	Settings             map[string]any    `json:"settings,omitempty"               jsonschema:"description=Native settings merged as is (any key)"                  toml:"settings,omitempty"`
+	Instructions         []string          `json:"instructions,omitempty"           jsonschema:"description=Instruction layers composed for this harness (in order)" toml:"instructions,omitempty"`
 }
 
 // AntigravitySettings are the Antigravity settings.

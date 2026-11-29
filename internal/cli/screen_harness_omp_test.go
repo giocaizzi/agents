@@ -18,6 +18,9 @@ pi = "example/large-2"
 
 [harness.omp]
 default_model = "acme/large-9"
+
+[harness.omp.model_roles]
+smol = "acme/small-1:low"
 `
 
 func ompEnv(t *testing.T) (*stdEnv, string) {
