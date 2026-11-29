@@ -893,11 +893,13 @@ func TestExpandAndHelpers(t *testing.T) {
 		t.Errorf("windows home: %q", got)
 	}
 	for in, want := range map[string]string{
-		"claude 2.1.89 (Claude Code)": "2.1.89",
-		"codex-cli 0.5.0-beta.1\n":    "0.5.0-beta.1",
-		"1.2.3":                       "1.2.3",
-		"v2":                          "unknown",
-		"":                            "unknown",
+		"claude 2.1.89 (Claude Code)":                       "2.1.89",
+		"GitHub Copilot CLI 1.0.117.\nRun 'copilot update'": "1.0.117",
+		"tool (1.2.3)":             "1.2.3",
+		"codex-cli 0.5.0-beta.1\n": "0.5.0-beta.1",
+		"1.2.3":                    "1.2.3",
+		"v2":                       "unknown",
+		"":                         "unknown",
 	} {
 		if got := ParseVersion(in); got != want {
 			t.Errorf("ParseVersion(%q) = %q, want %q", in, got, want)
