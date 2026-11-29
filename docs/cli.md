@@ -17,15 +17,15 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 - Put options after the command path and before positional arguments: `agents apply -n`. Flags belong to their command; the only root aliases are `-h`/`--help` and `-v`/`--version`.
 - Value flags accept `-file x` or `-file=x`. Booleans default to false and are given as `-n` or `-n=true`.
 - Parsing stops at the first positional argument or `--`. For `mcp add`, options precede the server name; everything after the executable is forwarded to the server unchanged, `--help` included.
-- Commands that load the config share `-file <path>` (`-` reads stdin), `-profile <name>` and `-harnesses a,b`. They override `AGENTS_CONFIG`, `AGENTS_PROFILE` and `AGENTS_HARNESSES`.
+- Commands that load the config share `-file <path>` (`.toml`, `.yaml` or `.yml`; `-` reads stdin), `-format toml|yaml` (stdin only, default `toml`), `-profile <name>` and `-harnesses a,b`. File, profile and harness flags override `AGENTS_CONFIG`, `AGENTS_PROFILE` and `AGENTS_HARNESSES`.
 
 | Exit | Meaning |
 |---|---|
 | 0 | Success, or explicit help |
-| 1 | Findings, drift, a refused target, or a failed operation |
+| 1 | Error findings, a refused target, a failed operation, or live file drift reported by `check -live` |
 | 2 | Usage error: unknown command, bad or missing flag, wrong argument count |
 
-`models`, `doctor` and `usage` are advisory: they report and do not fail on a finding.
+`models`, `doctor`, `usage` and `harness status` are advisory: they report and do not fail on a finding. Config load errors still fail config-reading commands. CLI ownership drift (`drift remove <harness>`) does not fail an operation.
 
 ## Commands
 
@@ -39,7 +39,9 @@ Validates the resolved config (schema version, harness names, declared layers an
 | `-v` | Say why a harness ignores a key (documentation evidence); the default lists only the harness names |
 | `-json` | Print `{"findings": [...]}` with `where`, `message` and `severity`; always includes the evidence |
 
-`agents check -file -` reads the config from stdin, so an edit step can check a rendered config before it is written.
+Install checks include an error for a method not offered for a harness on this OS, a warning for pruning without an explicit harness list, and info for a selected missing CLI when automatic installation is disabled or its method is `none`. A selected but missing VS Code application is also info; agents does not install it.
+
+`agents check -file -` reads TOML from stdin; `agents check -file - -format yaml` reads YAML. An edit step can therefore check a rendered config before it is written.
 
 ### `config`
 
@@ -48,9 +50,27 @@ Bare `agents config` is `config show`.
 | Command | Meaning |
 |---|---|
 | `config show [-json] [-origin]` | Print the resolved config as TOML (or JSON). `-origin` appends the layer that set each key (`default`, a file path, `os darwin`, `profile work`, `env AGENTS_PROFILE`, `flag -profile`, `auto-detect`) |
-| `config init [-force] [-print] [-file path]` | Write a starter `config.toml` (mode `0600`) with the schema comment, `schema_version = 1` and the detected harnesses, plus commented examples. Does nothing when the file exists unless `-force` is set; `-print` writes to stdout without touching disk |
+| `config init [-format toml\|yaml] [-force] [-print] [-file path]` | Write a starter (mode `0600`) with the schema comment, schema version and detected harnesses, plus commented examples. Default format is TOML (`config.toml`); `-format yaml` writes `config.yaml`, and a `.yaml`/`.yml` path in `-file` or `AGENTS_CONFIG` implies YAML. Existing files are kept unless `-force` is set; `-print` writes to stdout without touching disk |
 | `config schema` | Print the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ |
 | `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
+
+`config init -format yaml` rejects a named path without a `.yaml` or `.yml` extension, including a path from `AGENTS_CONFIG`, so the starter is loadable by its filename. `config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header. There is no `-yaml` output flag or conversion command.
+
+### `harness`
+
+Bare `agents harness` is `harness status`.
+
+| Command | Meaning |
+|---|---|
+| `harness status [-json]` | One row per harness: selection (`yes`, `no` or `detected`), source (`agents`, `user`, `app` or `missing`), path, version, configured/default method and recorded method. Config selection flags apply |
+| `harness install [-n] [-method m] <harness>...` | Install named CLIs regardless of selection or `install.enabled`. `-method` overrides the configured method for this run; `-n` previews without installing or writing state |
+| `harness remove [-n] <harness>...` | Remove only CLIs agents installed and still owns; `-n` previews without removing or writing state |
+
+`status -json` prints `{"harnesses":[...]}`; each entry has `name`, `selected`, `installable`, `source`, `path`, `version`, `method` and `recorded_method`. A version that cannot be read is `unknown`. Status is advisory; a missing CLI does not cause failure.
+
+`install` leaves a present CLI alone and prints `present <harness> user` or `present <harness> agents` (exit 0). `remove` refuses a user-installed CLI with `refused remove <harness>` (exit 1); a missing CLI with no state entry needs no action. An unknown name, or `vscode` passed to install/remove, is a usage error (exit 2). VS Code is an application agents only detects; `antigravity` refers to the Antigravity CLI, not its desktop application.
+
+See [install.md](install.md) for OS defaults, allowed methods and removal paths. Native installers are fetched from fixed HTTPS vendor URLs and run as files, never shell pipelines, with empty stdin. Installer stdout and stderr go to agents' stderr; each action has a 15-minute timeout. Package-manager methods need the corresponding manager on `PATH`.
 
 ### `render`
 
@@ -60,17 +80,36 @@ For OMP, `autonomy.ask_timeout = "60s"` renders native `ask.timeout: 60`; fracti
 
 ### `apply`
 
-Writes the native files of every selected harness.
+Installs missing CLIs for explicitly selected harnesses, writes native files, then removes deselected agents-installed CLIs when pruning is enabled. Existing CLIs are not reinstalled or adopted. Auto-detected harnesses never trigger an install.
 
 | Flag | Meaning |
 |---|---|
-| `-n` | Print the diff of each target and write nothing |
+| `-n` | Preview installer/removal commands and native file diffs; change nothing and write no state |
+| `-prune` | Enable `install.prune` for this run: remove agents-installed CLIs no longer selected |
 
-Each target is reported as `create`, `update`, `unchanged`, `delete` (a file `agents` made and no longer produces), `drift` (a check-only target that differs, or a retired text file you edited), `refused` (a symlink) or `error`. Warnings (a skipped `${VAR}`, a language server not on `PATH`) print to stderr.
+Pruning requires an explicit `harnesses` list and is refused with `error prune` (exit 1) for auto-detection or when `-harnesses` narrows the run. Install/file work still proceeds. Failures do not stop other harnesses or file targets; any `error` or `refused` result gives exit 1.
+
+Stdout action lines use stable first words; warnings, error causes and installer output go to stderr:
+
+| Line | Meaning |
+|---|---|
+| `create <path>`, `update <path>`, `unchanged <path>` | Native file created, changed or already current |
+| `delete <path>` | A file agents made is no longer produced |
+| `drift <path>` | A check-only target differs, or an edited retired text file is kept and forgotten |
+| `refused <path>` | A symlinked file target is refused |
+| `error <path>` | Native file operation failed |
+| `install <harness> <method> [<version>]` | CLI installed, or would be installed with `-n` |
+| `remove <harness> <method>` | CLI removed, or would be removed with `-n` |
+| `drift remove <harness>` | CLI ownership no longer matches; entry forgotten, CLI left alone (exit 0) |
+| `error install <harness>`, `error remove <harness>`, `error prune` | CLI action or prune selection failed (exit 1) |
+| `refused remove <harness>` | Explicit removal of a user-installed CLI refused (exit 1) |
+
+With `-n`, the install/removal command lines follow their action line. Present CLIs print nothing during `apply`; inspect them with `agents harness status`.
 
 How apply treats files:
 
 - **State manifest.** `agents` records the keys it wrote in each file in `<state>/apply.json`. Only keys listed there are ever removed: a key you dropped from the config disappears from the live file on the next apply, a key `agents` never wrote is never touched. A file `agents` created and no longer produces is deleted, unless you edited it (then it is reported as `drift`, left in place and forgotten by the manifest). Losing the manifest loses removals, not your files.
+- **CLI install state.** `<state>/install.json` records installations agents performed, separately from native file ownership. Prune considers only its entries; a user-installed CLI is never removed. Native removal deletes only recorded newly created paths and the Windows user PATH entries that installation added; symlinks and junctions are removed without following them. Package installs use the recorded manager's uninstall. Settings and instruction files keep their independent manifest lifecycle. See [design.md](design.md#install-state-only-removal).
 - **One-time migration.** The first apply of a path that has no manifest entry also deletes the few keys an earlier tool wrote there (for example the local Claude marketplace entry of 0.2 and opencode `mcp.<name>` entries now written under `mcp.servers`). Every later deletion comes from the manifest.
 - **Formats.** JSON, JSONC, TOML and YAML files are edited in place: comments, key order and unrelated formatting are preserved and new keys are appended. An unchanged file is not rewritten.
 - **Diffs.** `-n` prints a unified diff in which values of keys `agents` does not manage show as `unmanaged` and every secret as `redacted`; a file that cannot be scanned prints "diff unavailable" rather than the raw text. The old value of a managed key removed from the config prints as `«removed»` on the `-` line that held it, whatever its path, because the manifest holds no values and the secret it held is no longer known.
@@ -161,24 +200,63 @@ provider accounts and are excluded from usage discovery.
 ### First setup
 
 **When:** a new machine, or the first use of `agents`.
-**Preconditions:** the harnesses you use are installed and have been started once.
+**Preconditions:** `agents` is on `PATH`; any package manager required by your chosen [install method](install.md) is available.
 
-1. `agents config init` writes the starter file. Use `agents config init -print` to read it first.
-2. Edit the file (path printed by `config init`; keys in [config.md](config.md)). The `#:schema` line gives completion in editors.
+1. `agents config init` writes the TOML starter. For YAML, use `agents config init -format yaml` instead; `-print` previews the chosen format.
+2. Edit the file (path printed by `config init`; keys in [config.md](config.md)). List the harnesses you want explicitly, including ones not yet installed; the starter detects existing homes only. Keep the format's schema comment for editor completion.
 3. `agents check` and fix errors.
-4. `agents apply -n` and read the diff.
-5. `agents apply`.
+4. `agents apply -n` and read the install commands and file diffs.
+5. `agents apply` installs missing selected CLIs, then writes native files.
 
-**Verify:** `agents check -live` prints `config ok`.
-**Rollback:** there is no automatic undo and the previous content of a managed file is not kept. Restore it from your own backup or version control, or remove the keys from the config and apply again (managed keys that leave the config are removed from the live file).
+**Verify:** `agents harness status` shows the expected CLIs and sources; `agents check -live` reports no errors (`config ok` when there are no findings).
+**Rollback:** there is no automatic undo and previous managed-file content is not kept. Restore files from your backup or version control, or remove managed keys and apply again. To undo a CLI installation, follow [Remove a harness](#remove-a-harness).
 
 ### Everyday apply
 
-Edit the config, then `agents check`, `agents apply -n`, `agents apply`. Another tool (a dotfiles repository, a provisioning script) can write `config.toml` and run a plain `agents apply`; nothing else couples them.
+Edit the TOML or YAML config, then `agents check`, `agents apply -n`, `agents apply`. Another tool (a dotfiles repository, a provisioning script) can declare the desired `harnesses` and render machine facts into the config, then run plain `agents apply`; agents owns CLI installation and removal.
 
 ### Preview a change
 
-`agents apply -n` prints the unified diff of each target and writes nothing; `agents render -harness claude` lists the managed keys of one harness. `agents config show -origin` shows which layer (user file, OS overlay, profile, environment, flag) set a value.
+`agents apply -n` previews CLI actions and the unified diff of each target without changing anything; `agents render -harness claude` lists the managed keys of one harness. `agents config show -origin` shows which layer (user file, OS overlay, profile, environment, flag) set a value.
+
+### Install harness CLIs
+
+**When:** a new machine needs selected CLIs, or you want an explicit installation without changing selection.
+**Preconditions:** `agents` and the chosen package manager (if any) are on `PATH`; review the methods in [install.md](install.md).
+
+1. `agents harness status` identifies missing CLIs and the configured methods.
+2. For declarative setup, list the desired names in `harnesses` and keep `install.enabled = true`, then run `agents check`.
+3. `agents apply -n` previews the installs and native files; `agents apply` performs them.
+4. Alternatively, `agents harness install -n codex` previews just that CLI and `agents harness install codex` installs it without changing selection. Use `agents harness install -method npm codex` to override its method for this run.
+
+**Verify:** `agents harness status` reports source `agents` for a newly installed CLI; existing user CLIs retain source `user`. If warned that a binary is not on `PATH`, add its reported directory or start a new shell when the installer changed the Windows user PATH.
+**Rollback:** deselect the newly installed harness (or set its install method to `none` to keep managing its files), then use the removal procedure below. No automatic downgrade or update command is provided.
+
+### Remove a harness
+
+**When:** an agents-installed CLI is no longer wanted; this does not delete its settings or instruction files.
+**Preconditions:** retain `<state>/install.json`; user-installed CLIs cannot be removed by agents.
+
+1. Remove the name from your explicit `harnesses` list. If you want to keep managing its files, keep it selected and set `install.method.<harness> = "none"` instead, so a later apply will not reinstall it.
+2. `agents harness remove -n codex` previews the recorded removal; `agents harness remove codex` performs it.
+3. For declarative removal of all deselected agents-installed CLIs instead, use `agents apply -n -prune`, then `agents apply -prune`. Do not pass `-harnesses` to a prune run. An explicit `harnesses = []` selects nothing and prunes all agents-installed CLIs, never user-installed ones.
+
+**Verify:** `agents harness status` no longer reports source `agents` for the removed CLI. `refused remove codex` means it is user-installed; `drift remove codex` means ownership changed and only its record was forgotten.
+**Rollback:** restore any install-method override first, then `agents harness install codex` reinstalls using the current configured/default method, not necessarily the previous version. Restore the selection if wanted. Removed binaries are not backed up; config homes are kept.
+
+### Switch to YAML
+
+**When:** you want YAML syntax without changing the resolved configuration.
+**Preconditions:** back up the current TOML config outside the config directory; keep only one default config file after migration.
+
+1. `agents config show -origin` identifies the active file and layers. Keep your source file: `show` prints a resolved view, not a conversion.
+2. Translate the source into `config.yaml` (or `.yml`) in the same directory, preserving its overlays and profiles. Use `agents config init -format yaml -print` as a syntax example, not a converter; add the YAML schema header from [config.md](config.md#yaml-and-file-discovery).
+3. `agents check -file <path-to-config.yaml>` checks the explicit new file while both files exist. Quote dates and numeric-looking strings; use `true`/`false`, not `yes`/`on`.
+4. Move the old `config.toml` outside the config directory. If `AGENTS_CONFIG` is set, update it (and any scripts passing `-file`) to the YAML path.
+5. `agents config show -origin`, `agents check`, then `agents apply -n` confirm the selected file and intended behavior before a real apply.
+
+**Verify:** `config show` names the YAML path in `# files:` and validation reports no errors. The resolved output stays TOML (or `-json`). A “keep one” error means multiple default files remain.
+**Rollback:** move the YAML file outside the config directory, restore the original TOML file and any explicit file paths, then run `agents check`.
 
 ### Recover from drift or a refused symlink
 
@@ -214,6 +292,15 @@ The composed text is written whole to `~/.claude/CLAUDE.md`, `~/.copilot/copilot
 **Verify:** `update` exits 0 only when every acting harness reads back the planned versions; `agents plugins list` then shows no `↑`. A `?` means the upstream comparison was unavailable.
 **If it fails:** `cannot fast-forward` means the registry checkout has local commits or changes; commit, stash or drop them there and re-run. `not at the planned version after the update` names the harness and plugins whose CLI exited 0 without installing them; update them with that harness's own tooling and re-run.
 **Rollback:** none for updates or pruning; restore the checkout revision and reinstall with the harness's own tooling.
+
+### Upgrading from 0.4
+
+0.5 changes selection and apply behavior. Before the first real apply:
+
+1. **Empty selection now means nothing selected.** `harnesses = []` (YAML: `harnesses: []`) no longer auto-detects. Remove the key to keep auto-detection, or list the intended harnesses explicitly. An empty list may retire previously managed files; with pruning it removes all agents-installed CLIs.
+2. **Apply may install software.** `install.enabled` defaults to `true` for explicitly selected harnesses with missing CLIs. Set `enabled = false` in `[install]` (YAML: `install: {enabled: false}`) to preserve file-only apply behavior. `install.method.<harness> = "none"` opts out per harness. Auto-detection never installs, and pre-existing CLIs are never adopted.
+3. **One default config only.** Any combination of `config.toml`, `config.yaml` and `config.yml` in the config directory now fails discovery. Keep just one; follow [Switch to YAML](#switch-to-yaml) when migrating.
+4. Run `agents check`, `agents harness status`, then `agents apply -n` and inspect CLI actions as well as file diffs before `agents apply`. Pruning remains off by default; enable it only with an explicit desired selection and after reviewing `agents apply -n -prune`.
 
 ### Upgrading from 0.2
 

@@ -29,6 +29,11 @@ const (
 	commandAdd      = "add"
 	commandList     = "list"
 	commandTiers    = "tiers"
+	commandHarness  = "harness"
+	commandStatus   = "status"
+	commandInstall  = "install"
+	commandRemove   = "remove"
+	commandPrune    = "prune"
 	configHelpEnv   = "AGENTS_CONFIG: config file; AGENTS_PROFILE: profile; AGENTS_HARNESSES: harnesses; XDG_CONFIG_HOME (Windows APPDATA): config directory."
 	pluginHelpEnv   = configHelpEnv + " XDG_DATA_HOME (Windows LOCALAPPDATA): registry checkouts."
 )
@@ -43,10 +48,15 @@ func helpTree() helpNode {
 	return helpNode{name: "", summary: "Configure every AI coding harness from one config file", children: []helpNode{
 		{name: commandCheck, summary: "Validate the configuration and the native files", defaults: "Validates the resolved config; -file - reads it from stdin; -live also reports native files that differ from what apply would write. Exits 1 on findings.", env: configHelpEnv, example: "agents check -live"},
 		{name: commandRender, summary: "Print the native files apply would write", defaults: "Prints each target path and the keys agents manages in it; -harness limits the output to one harness.", env: configHelpEnv, example: "agents render -harness claude"},
-		{name: commandApply, summary: "Write the native files of every selected harness", defaults: "Merges only the keys agents manages into each file and records them in its state; -n prints the diff and writes nothing. Symlinked targets are refused.", env: configHelpEnv, example: "agents apply -n"},
+		{name: commandApply, summary: "Install selected harness CLIs and write their native files", defaults: "Installs missing explicitly selected CLIs, merges only managed keys into native files, then removes retired agents-installed CLIs when -prune or install.prune is set. -n previews commands and diffs without changes. Symlinked file targets are refused; prune requires an explicit selection not narrowed by -harnesses.", env: configHelpEnv, example: "agents apply -n -prune"},
+		{name: commandHarness, summary: "Inspect, install, or remove harness CLIs", defaults: "Without a subcommand, shows harness status.", children: []helpNode{
+			{name: commandStatus, summary: "Show harness CLI status (default)", defaults: "Reports selection, source, path, version, configured method and recorded method for every harness; -json prints structured output. Status is advisory.", env: configHelpEnv, example: "agents harness status -json"},
+			{name: commandInstall, summary: "Install named harness CLIs", arguments: "<harness>...  Installable harness names (not vscode).", defaults: "Installs regardless of selection, records ownership, and leaves present CLIs untouched. -method overrides configuration; -n previews commands.", env: configHelpEnv, example: "agents harness install codex"},
+			{name: commandRemove, summary: "Remove only CLIs agents installed", arguments: "<harness>...  Installable harness names (not vscode).", defaults: "Removes only recorded installations; refuses user-installed CLIs and preserves harness configuration. -n previews removals.", env: configHelpEnv, example: "agents harness remove -n codex"},
+		}},
 		{name: commandConfig, summary: "Inspect the configuration, starter file, schema, or feature matrix", defaults: "Without a subcommand, prints the resolved configuration.", children: []helpNode{
 			{name: commandShow, summary: "Print the resolved configuration (default)", defaults: "Prints TOML; -json prints JSON; -origin names the layer that set each key.", env: configHelpEnv, example: "agents config show -origin"},
-			{name: commandInit, summary: "Write a starter config.toml", defaults: "Writes the user config.toml with mode 0600 unless it exists; -force overwrites it, -print writes to stdout instead.", env: configHelpEnv, example: "agents config init -print"},
+			{name: commandInit, summary: "Write a starter TOML or YAML configuration", defaults: "Writes the user config.toml with mode 0600 unless it exists; -format yaml writes config.yaml, and a -file or AGENTS_CONFIG path ending .yaml or .yml implies YAML. Refuses conflicting default config files; -force only overwrites the same file, and -print writes to stdout instead.", env: configHelpEnv, example: "agents config init -print"},
 			{name: commandSchema, summary: "Print the JSON Schema of the configuration", defaults: "Writes the schema generated from the running binary to stdout.", example: "agents config schema"},
 			{name: commandFeatures, summary: "Show which config keys each harness supports", defaults: "Prints one row per key and one column per harness: written, no native setting, or planned. -harnesses limits the columns; -json prints the table with the evidence behind each cell. Reads no configuration.", example: "agents config features -harnesses claude,codex"},
 		}},
@@ -67,7 +77,7 @@ func helpTree() helpNode {
 		{name: commandPlugins, summary: "Inspect, update, or prune plugins", defaults: "Without a subcommand, lists plugins.", children: []helpNode{
 			{name: commandList, summary: "Inspect configured plugins", defaults: "Reads plugins from the configuration and the registry checkout.", env: pluginHelpEnv, example: "agents plugins list -json"},
 			{name: "update", summary: "Update plugins across harnesses", defaults: "Pulls the registry checkout at most once a day (-force always); -n previews changes.", env: pluginHelpEnv, example: "agents plugins update -n"},
-			{name: "prune", summary: "Prune plugins across harnesses", defaults: "-n previews removals.", env: pluginHelpEnv, example: "agents plugins prune -n"},
+			{name: commandPrune, summary: "Prune plugins across harnesses", defaults: "-n previews removals.", env: pluginHelpEnv, example: "agents plugins prune -n"},
 		}},
 		{name: "usage", summary: "Show live provider account usage and refresh the cache", defaults: "Queries all discovered providers unless -provider is set.", env: "HOME, XDG_CONFIG_HOME: account discovery; XDG_CACHE_HOME: usage cache; provider credentials are discovered from native client stores and provider environment variables.", example: "agents usage -provider anthropic"},
 		{name: "doctor", summary: "Advise on models, accounts, and capacity from cached usage", defaults: "Reads configuration and the usage cache without refreshing provider usage.", env: configHelpEnv + " XDG_CACHE_HOME: usage cache.", example: "agents doctor -json"},

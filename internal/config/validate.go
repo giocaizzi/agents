@@ -45,17 +45,20 @@ func Validate(c Config) []finding.Finding {
 	validateModels(c.Models, add)
 	validateReasons(c.Permissions, add)
 	validateAutonomy("autonomy", c.Autonomy, add)
+	validateInstall("install", c.Install, add)
 	for _, o := range []struct {
 		name string
-		a    Autonomy
-	}{{"os.darwin", c.OS.Darwin.Autonomy}, {"os.linux", c.OS.Linux.Autonomy}, {"os.windows", c.OS.Windows.Autonomy}} {
-		validateAutonomy(o.name+".autonomy", o.a, add)
+		o    Overlay
+	}{{"os.darwin", c.OS.Darwin}, {"os.linux", c.OS.Linux}, {"os.windows", c.OS.Windows}} {
+		validateAutonomy(o.name+".autonomy", o.o.Autonomy, add)
+		validateInstall(o.name+".install", o.o.Install, add)
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
 		p := c.Profiles[name]
 		base := "profiles." + name
 		validatePlugins(base+".plugins", p.Plugins, add)
 		validateAutonomy(base+".autonomy", p.Autonomy, add)
+		validateInstall(base+".install", p.Install, add)
 		validateServers(base+".mcp.servers", p.MCP.Servers, false, add)
 	}
 
@@ -266,5 +269,22 @@ func workTreeAbove(path string, stat func(string) (fs.FileInfo, error)) (string,
 			return "", false
 		}
 		dir = parent
+	}
+}
+
+// validateInstall checks every install.method value against the global set;
+// which methods a harness offers on an OS is checked by agents check, which
+// knows the install recipes. VS Code is an application: only none is accepted.
+func validateInstall(where string, in Install, add func(string, string, ...any)) {
+	methods := in.Method.ByHarness()
+	for _, h := range All() {
+		m := methods[h]
+		switch {
+		case m == "":
+		case !slices.Contains(InstallMethodNames(), m):
+			add(where+".method."+string(h), "unknown method %q (want one of %s)", m, strings.Join(InstallMethodNames(), ", "))
+		case h == VSCode && m != MethodNone:
+			add(where+".method."+string(h), "VS Code is an application agents only detects; the only method is %q", MethodNone)
+		}
 	}
 }

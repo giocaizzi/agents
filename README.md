@@ -15,12 +15,13 @@ Write native settings, instructions, plugins, MCP servers and model tiers for Cl
 
 </div>
 
-Each AI coding harness has its own settings format, permission syntax, instruction file, plugin mechanism and MCP wiring. `agents` is a standalone command-line tool: it reads one TOML file and writes the native settings, MCP servers, rules, instructions, plugins and model choices of every harness you use. It merges only the keys it manages, so the rest of each file stays yours, and it shows a diff before it writes anything.
+Each AI coding harness has its own settings format, permission syntax, instruction file, plugin mechanism and MCP wiring. `agents` is a standalone command-line tool: it reads one TOML or YAML file, installs missing explicitly selected harness CLIs, and writes the native settings, MCP servers, rules, instructions, plugins and model choices of every harness you use. It merges only the keys it manages, so the rest of each file stays yours, and it previews CLI actions and file diffs before changing anything.
 
 ## Highlights
 
-- **One config**: permissions, models, UI, voice, telemetry, language servers, plugins and MCP servers in a single schema-checked file, layered by OS and profile. See the [configuration reference](docs/config.md).
+- **One config**: permissions, models, UI, voice, telemetry, language servers, plugins and MCP servers in a single schema-checked TOML or YAML file, layered by OS and profile. See the [configuration reference](docs/config.md).
 - **Safe apply**: only the keys `agents` wrote are ever removed, comments and key order are kept, `agents apply -n` diffs (secrets redacted), symlinked targets are refused, unchanged files are left alone.
+- **Harness CLI lifecycle**: install missing selected CLIs and optionally prune only those agents installed. User-installed CLIs and harness config homes stay yours; VS Code is detect-only. See [install methods](docs/install.md).
 - **Layered instructions**: Markdown templates composed per profile and harness.
 - **Model tiers**: free-named tiers with one model id per harness, assigned to agents; plugins keep owning the agent roles.
 - **Workspace MCP sync**: write each project's native MCP files, with pre-registered OAuth clients.
@@ -40,11 +41,12 @@ make install                                               # from a clone: ~/.lo
 ## Quickstart
 
 ```sh
-agents config init   # write a starter config.toml (detects installed harnesses)
-# edit ~/.config/agents/config.toml (the path config init printed)
+agents config init   # starter config.toml; use -format yaml instead for config.yaml
+# edit the printed path; list the harnesses you want, including missing ones
 agents check         # validate the config
-agents apply -n      # preview the diff, write nothing
-agents apply         # write the native files
+agents apply -n      # preview CLI installs and file diffs; change nothing
+agents apply         # install missing selected CLIs, then write native files
+agents harness status # inspect CLI sources, paths, versions and methods
 ```
 
 A minimal `config.toml`:
@@ -67,15 +69,28 @@ codex = "gpt-5"
 url = "https://mcp.example.com/mcp"
 ```
 
-The config lives in `$XDG_CONFIG_HOME/agents/config.toml` (`%APPDATA%\agents` on Windows). Drop `harnesses` to auto-detect the installed harnesses.
+The config lives in `$XDG_CONFIG_HOME/agents` (default `~/.config/agents`; `%APPDATA%\agents` on Windows). Keep one of `config.toml`, `config.yaml` or `config.yml`. Drop `harnesses` to auto-detect existing homes without installing CLIs; `harnesses = []` selects nothing. Set `enabled = false` in `[install]` to disable automatic CLI installation.
+
+For YAML, start with `agents config init -format yaml` instead of the TOML starter:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/giocaizzi/agents/main/schema/config.schema.json
+schema_version: 1
+harnesses: [claude, codex]
+permissions:
+  deny_command_prefixes: [sudo]
+```
+
+To install a CLI without changing selection, run `agents harness install -n codex`, then `agents harness install codex`. Choose methods per harness with `install.method.<harness>`; prerequisites and platform defaults are in [install.md](docs/install.md). Safe removal and pruning procedures are in the [CLI runbooks](docs/cli.md#remove-a-harness).
 
 ## Commands
 
 | Command | Does |
 |---|---|
 | `check` | validate the config (`-live` also compares the native files) |
-| `render`, `apply` | print or write the native files (`apply -n` previews) |
+| `render`, `apply` | print native targets or install CLIs and write files (`apply -n` previews; `-prune` removes deselected agents-installed CLIs) |
 | `config` | inspect (`show`), scaffold (`init`), JSON Schema (`schema`) and feature matrix (`features`) |
+| `harness` | CLI status, explicit install and install-state-only removal |
 | `prompt` | edit, show and check instruction layers |
 | `mcp sync`, `mcp add` | write workspace MCP files |
 | `plugins` | list, update and prune plugins |
@@ -86,7 +101,7 @@ The config lives in `$XDG_CONFIG_HOME/agents/config.toml` (`%APPDATA%\agents` on
 ## Documentation
 
 - [Documentation index](docs/README.md)
-- [CLI reference and runbooks](docs/cli.md): commands, first setup, previewing, recovering from drift, upgrading from 0.2
+- [CLI reference and runbooks](docs/cli.md): commands, setup, installing/removing CLIs, switching to YAML, recovering from drift, upgrading from 0.4 or 0.2
 - [Configuration reference](docs/config.md): every key, precedence, directories
 - [Feature matrix](docs/features.md): which key each harness supports
 - [Design](docs/design.md): the decisions behind the tool

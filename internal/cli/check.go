@@ -11,6 +11,7 @@ import (
 	"github.com/giocaizzi/agents/internal/apply"
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/finding"
+	"github.com/giocaizzi/agents/internal/harnesscli"
 	"github.com/giocaizzi/agents/internal/term"
 )
 
@@ -30,6 +31,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	}
 
 	findings := d.validate(r)
+	findings = append(findings, d.installFindings(ctx, r)...)
 	findings = append(findings, d.pluginFindings(ctx, r)...)
 	findings = append(findings, d.modelFindings(r)...)
 	findings = append(findings, d.featureFindings(r, *verbose || *asJSON)...)
@@ -134,4 +136,37 @@ func writeFindingsJSON(d Deps, fs []finding.Finding) error {
 		return fmt.Errorf("encode json: %w", err)
 	}
 	return nil
+}
+
+func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding.Finding {
+	in := d.installInputs(r)
+	var out []finding.Finding
+	for _, h := range config.All() {
+		method := in.MethodFor(h)
+		if method != "" && !slices.Contains(harnesscli.Allowed(h, d.GOOS), method) {
+			out = append(out, finding.New("install.method."+string(h), "method %q is not offered for %s on %s (want one of %s)",
+				method, h, d.GOOS, strings.Join(harnesscli.Allowed(h, d.GOOS), ", ")))
+		}
+	}
+	if in.Prune && in.Detected {
+		out = append(out, finding.Warn("install.prune", "prune needs an explicit harnesses list"))
+	}
+	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
+	if err != nil {
+		return append(out, finding.New("install", "%v", err))
+	}
+	for _, s := range harnesscli.Probe(ctx, d.Installer, in, st) {
+		if !slices.Contains(in.Selected, s.Harness) || s.Source != harnesscli.SourceMissing {
+			continue
+		}
+		switch {
+		case !harnesscli.Installable(s.Harness):
+			out = append(out, finding.Note(string(s.Harness), "%s is an application agents only detects; install it yourself", s.Harness))
+		case !in.Enabled:
+			out = append(out, finding.Note(string(s.Harness), "%s CLI is missing and install.enabled is false", s.Harness))
+		case s.Configured == config.MethodNone:
+			out = append(out, finding.Note(string(s.Harness), "%s CLI is missing and its install method is none", s.Harness))
+		}
+	}
+	return out
 }

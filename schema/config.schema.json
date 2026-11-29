@@ -269,6 +269,10 @@
           "$ref": "#/$defs/HarnessTable",
           "description": "Per-harness settings"
         },
+        "install": {
+          "$ref": "#/$defs/Install",
+          "description": "Harness CLI install and removal"
+        },
         "os": {
           "$ref": "#/$defs/OSTable",
           "description": "Overlays applied on one operating system"
@@ -378,6 +382,121 @@
         "antigravity": {
           "$ref": "#/$defs/AntigravitySettings",
           "description": "Antigravity settings"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "Install": {
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Install the missing CLI of every listed harness on apply (default true)"
+        },
+        "prune": {
+          "type": "boolean",
+          "description": "Remove on apply the CLIs agents installed for harnesses no longer listed"
+        },
+        "method": {
+          "$ref": "#/$defs/InstallMethods",
+          "description": "Install method per harness (unset means the default for the running OS)"
+        }
+      },
+      "additionalProperties": false,
+      "type": "object"
+    },
+    "InstallMethods": {
+      "properties": {
+        "claude": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "Claude Code CLI install method"
+        },
+        "copilot": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "Copilot CLI install method"
+        },
+        "vscode": {
+          "type": "string",
+          "enum": [
+            "none"
+          ],
+          "description": "VS Code is an application: only none is accepted"
+        },
+        "codex": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "Codex CLI install method"
+        },
+        "opencode": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "opencode CLI install method"
+        },
+        "pi": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "pi CLI install method"
+        },
+        "omp": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "omp CLI install method"
+        },
+        "antigravity": {
+          "type": "string",
+          "enum": [
+            "native",
+            "npm",
+            "bun",
+            "brew",
+            "winget",
+            "none"
+          ],
+          "description": "Antigravity CLI (agy) install method"
         }
       },
       "additionalProperties": false,
@@ -712,6 +831,10 @@
         "harness": {
           "$ref": "#/$defs/HarnessTable",
           "description": "Per-harness overlay"
+        },
+        "install": {
+          "$ref": "#/$defs/Install",
+          "description": "Install overlay"
         }
       },
       "additionalProperties": false,
@@ -933,6 +1056,10 @@
         "harness": {
           "$ref": "#/$defs/HarnessTable",
           "description": "Per-harness overlay (harness.\u003ch\u003e.instructions is the profile x harness layer list)"
+        },
+        "install": {
+          "$ref": "#/$defs/Install",
+          "description": "Install overlay"
         }
       },
       "additionalProperties": false,
@@ -1163,5 +1290,5 @@
     }
   },
   "title": "agents configuration",
-  "description": "The standalone agents configuration file (config.toml)."
+  "description": "The standalone agents configuration file (config.toml or config.yaml)."
 }

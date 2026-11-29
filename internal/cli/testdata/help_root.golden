@@ -6,7 +6,8 @@ USAGE
 COMMANDS
   check        Validate the configuration and the native files
   render       Print the native files apply would write
-  apply        Write the native files of every selected harness
+  apply        Install selected harness CLIs and write their native files
+  harness      Inspect, install, or remove harness CLIs
   config       Inspect the configuration, starter file, schema, or feature matrix
   prompt       Edit, show and check instruction layers
   mcp          Manage MCP servers of workspaces

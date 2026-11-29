@@ -1,14 +1,15 @@
 # Configuration reference
 
-`agents` reads one TOML file and writes the native files of every selected harness from it. This page lists every key, how the layers combine, and where files live. The committed JSON Schema is [`schema/config.schema.json`](../schema/config.schema.json); `agents config schema` prints the one generated from the running binary. Every key is optional. Unset means "agents manages nothing for it". Which harnesses honour each key is in the [feature matrix](features.md).
+`agents` reads one TOML or YAML file and writes the native files of every selected harness from it. This page lists every key, how the layers combine, and where files live. The committed JSON Schema is [`schema/config.schema.json`](../schema/config.schema.json); `agents config schema` prints the one generated from the running binary. Every key is optional; most unset keys leave the harness's own setting alone. Defaults, including automatic CLI installation, are listed below. Which harnesses honour each key is in the [feature matrix](features.md).
 
 ## Files and directories
 
 | What | Linux and macOS | Windows |
 |---|---|---|
-| Config (`config.toml`, `instructions/`) | `$XDG_CONFIG_HOME/agents`, else `~/.config/agents` | `%APPDATA%\agents` |
+| Config (`config.toml`, `config.yaml` or `config.yml`, plus `instructions/`) | `$XDG_CONFIG_HOME/agents`, else `~/.config/agents` | `%APPDATA%\agents` |
 | Cache (`models.json`, usage cache) | `$XDG_CACHE_HOME/agents`, else `~/.cache/agents` | `%LOCALAPPDATA%\agents\cache` |
 | State (`apply.json`, registry pull stamps) | `$XDG_STATE_HOME/agents`, else `~/.local/state/agents` | `%LOCALAPPDATA%\agents\state` |
+| CLI install state (`install.json`) | `$XDG_STATE_HOME/agents/install.json`, else `~/.local/state/agents/install.json` | `%LOCALAPPDATA%\agents\state\install.json` |
 | Data (registry checkouts, local Claude plugin) | `$XDG_DATA_HOME/agents`, else `~/.local/share/agents` | `%LOCALAPPDATA%\agents\data` |
 
 macOS uses the XDG layout, not `~/Library`. A set `XDG_*` variable wins on every OS. `AGENTS_CONFIG` names another config file; it must exist.
@@ -22,12 +23,45 @@ schema_version = 1
 
 `schema_version` must be `1`. Decoding is strict and keys are `snake_case`: an unknown key is an error that names the file and line (`config.toml:12: unknown key "colour"`).
 
+### YAML and file discovery
+
+Config selection, highest priority first:
+
+1. `-file <path>`.
+2. `AGENTS_CONFIG`.
+3. In the config directory, look for `config.toml`, `config.yaml` and `config.yml`. Exactly one is loaded; none means defaults only.
+
+An explicit path ending in `.yaml` or `.yml` is YAML; any other extension is TOML. Default discovery has no format precedence: any two or more default files are a load error, for example `config: <dir> holds config.toml and config.yaml; keep one`. Config-reading commands exit 1 until the conflict is resolved (or an explicit file is selected).
+
+`-file -` reads stdin as TOML by default; use `agents check -file - -format yaml` for YAML. `-format toml|yaml` chooses the stdin format, not the format of a named input file. `config init -format yaml` creates a YAML starter instead (see [CLI reference](cli.md#config)).
+
+Both formats share the same keys, JSON Schema, strict validation, OS overlays and profiles. A YAML file starts with:
+
+```yaml
+# yaml-language-server: $schema=https://raw.githubusercontent.com/giocaizzi/agents/main/schema/config.schema.json
+schema_version: 1
+harnesses: [claude, codex]
+install:
+  enabled: true
+  prune: false
+  method:
+    pi: npm
+```
+
+YAML rules:
+
+- One document per file; a second document is an error. The top level is a mapping and mapping keys must be strings. Anchors, aliases and merge keys are supported; recursive aliases or merges are errors, and total expansion (including merge sources) is limited to 1,000,000 nodes.
+- A mapping value of `null` (also `~` or an empty value) is unset, not a request to erase a value inherited from another layer. Null list elements are rejected. Use `[]` for an explicitly empty list.
+- Quote versions, model identifiers that look numeric, and dates when a string is intended: `"1.0"`, `"2026-11-29"`. An unquoted date is rejected; a numeric value is not a string.
+- Use `true` and `false` for booleans. `yes` and `on` are strings, not booleans.
+- Both formats use `#` comments. Apart from creating a starter, agents never rewrites your config. `config show` remains resolved TOML (or JSON with `-json`), not a format converter; its `# files:` header still names the input files.
+
 ## Precedence
 
 Lowest to highest:
 
-1. defaults (`schema_version = 1`, `instructions.dir` = `<config dir>/instructions`)
-2. the user `config.toml` (or the file named by `AGENTS_CONFIG` or `-file`)
+1. defaults (`schema_version = 1`, `instructions.dir` = `<config dir>/instructions`, `install.enabled = true`)
+2. the user TOML or YAML config (or the file named by `AGENTS_CONFIG` or `-file`)
 3. the `[os.<goos>]` overlay for the running OS (`darwin`, `linux`, `windows`)
 4. the selected profile's overlay (`[profiles.<name>]`)
 5. environment: `AGENTS_PROFILE` and `AGENTS_HARNESSES` (`AGENTS_CONFIG` chooses the file of layer 2)
@@ -40,6 +74,8 @@ Tables merge key by key; scalars and arrays replace. `agents config show -origin
 The profile is chosen by `-profile`, else `AGENTS_PROFILE`, else the `profile` key; naming an undeclared profile is an error. A profile's `instructions` list and each `harness.<h>.instructions` list inside it are composition data and never merge into the config (see Instructions).
 
 Harnesses: when `harnesses` is unset in every layer, agents selects those whose home exists (`~/.claude`, `~/.copilot`, the VS Code user directory, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp`, `~/.gemini/antigravity-cli`). `config show -origin` reports `auto-detect`. Valid names: `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `omp`, `antigravity`.
+
+`harnesses = []` (YAML: `harnesses: []`) explicitly selects nothing: no harness files are produced and no CLIs are installed. With pruning enabled it removes every CLI recorded as agents-installed, and only those. Previously managed files still follow the apply manifest's retirement rules. To auto-detect, omit the key entirely. Empty `AGENTS_HARNESSES` and `-harnesses ""` do not override the selection.
 
 ## Variables, paths and secrets
 
@@ -63,7 +99,33 @@ Which keys each harness writes, and which it has no setting for, is in the [feat
 |---|---|---|
 | `schema_version` | int | Must be `1` |
 | `profile` | string | Selected profile; a machine fact. Must be declared under `profiles` |
-| `harnesses` | array of harness names | Harnesses to configure; unset means auto-detect |
+| `harnesses` | array of harness names | Harnesses to configure; absent means auto-detect, `[]` selects nothing |
+
+## `[install]`
+
+| Key | Type | Meaning |
+|---|---|---|
+| `enabled` | bool | Default `true`: `apply` installs missing CLIs for explicitly selected harnesses. `false` disables automatic installation, not explicit `harness install` |
+| `prune` | bool | Default `false`: remove agents-installed CLIs no longer selected. `apply -prune` enables this for one run |
+| `method.<harness>` | string | Per-harness method override: `native`, `npm`, `bun`, `brew`, `winget` or `none`. Unset uses the OS default; `none` disables installation for that harness |
+
+Only methods offered for that harness on the running OS are valid; `agents check` reports unsupported combinations as errors. VS Code is detect-only and allows only `none`. Defaults, supported methods, prerequisites and removal paths are in [install.md](install.md). For example:
+
+```toml
+[install]
+enabled = true
+prune = false
+
+[install.method]
+pi = "npm"
+
+[os.windows.install.method]
+codex = "npm"
+```
+
+An absent `harnesses` key auto-detects homes but never triggers CLI installation. An explicit list from the config, an OS/profile overlay, `AGENTS_HARNESSES` or `-harnesses` can trigger installation. A CLI already found on `PATH` or at a known native install path is left alone and is not adopted into install state.
+
+Pruning requires an explicit `harnesses` list and is refused when `-harnesses` narrows a run. Use a persistent selection or `AGENTS_HARNESSES` instead. `install.enabled = false` does not disable pruning. CLI removal uses only `<state>/install.json`; it does not remove harness settings or instruction files. See [Install-state-only removal](design.md#install-state-only-removal).
 
 ## `[autonomy]`
 
@@ -249,7 +311,7 @@ One table per harness. `instructions` (array of layer names) exists on all; `set
 
 ## `[os.<goos>]` and `[profiles.<name>]`
 
-`os.darwin`, `os.linux` and `os.windows` take the same tables as a profile except the instruction lists: `autonomy`, `permissions`, `models`, `context`, `ui`, `notifications`, `voice`, `telemetry`, `lsp`, `plugins`, `mcp` and `harness`. A profile also takes `instructions` (the profile's layer list).
+`os.darwin`, `os.linux` and `os.windows` take the same tables as a profile except the instruction lists: `install`, `autonomy`, `permissions`, `models`, `context`, `ui`, `notifications`, `voice`, `telemetry`, `lsp`, `plugins`, `mcp` and `harness`. A profile also takes `instructions` (the profile's layer list). YAML uses the same nesting.
 
 ## Complete example
 
