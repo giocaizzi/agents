@@ -42,6 +42,8 @@ func (d Deps) runPlugins(ctx context.Context, args []string) int {
 		return d.runPluginsUpdate(ctx, rest)
 	case "prune":
 		return d.runPluginsPrune(ctx, rest)
+	case commandShow:
+		return d.runPluginsShow(ctx, rest)
 	default:
 		st := term.NewStyle(d.Stderr, d.Getenv)
 		fmt.Fprintf(d.Stderr, "%sunknown plugins subcommand: %s%s\n", st.R, subcmd, st.O)
@@ -58,6 +60,7 @@ type pluginsCommonFlags struct {
 	dryRun     bool
 	force      bool
 	jsonOutput bool
+	args       []string // positional arguments after the flags
 }
 
 func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags, error) {
@@ -82,6 +85,7 @@ func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags,
 		dryRun:      *dryRunFlag || *dryRunLong,
 		force:       *forceFlag || *forceLong,
 		jsonOutput:  *jsonFlag,
+		args:        fs.Args(),
 	}, nil
 }
 
