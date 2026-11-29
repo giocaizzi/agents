@@ -23,8 +23,12 @@ type Options struct {
 	GOOS string
 	// Home is the user home (default os.UserHomeDir).
 	Home string
-	// ConfigPath is an explicit user config file; it must exist.
+	// ConfigPath is an explicit user config file; it must exist. A .yaml or
+	// .yml extension selects YAML, anything else TOML; "-" uses Format.
 	ConfigPath string
+	// Format is the format of a config read from "-": "toml" (default when
+	// empty) or "yaml". It does not affect files with a path.
+	Format string
 	// Profile is the -profile flag.
 	Profile string
 	// Harnesses is the -harnesses flag.
@@ -61,6 +65,11 @@ type loader struct {
 func Load(opts Options) (*Resolved, error) {
 	if opts.Getenv == nil {
 		return nil, errors.New("config: Options.Getenv is required")
+	}
+	switch opts.Format {
+	case "", formatTOML, formatYAML:
+	default:
+		return nil, fmt.Errorf("config: unknown format %q; want toml or yaml", opts.Format)
 	}
 	if opts.GOOS == "" {
 		opts.GOOS = runtime.GOOS
@@ -114,33 +123,97 @@ func Load(opts Options) (*Resolved, error) {
 }
 
 func (l *loader) loadUser(dirs Dirs) error {
-	path, explicit := l.opts.ConfigPath, true
+	path := l.opts.ConfigPath
 	if path == "" {
 		path = l.opts.Getenv("AGENTS_CONFIG")
 	}
-	if path == "" {
-		path, explicit = filepath.Join(dirs.Config, "config.toml"), false
+	if path != "" {
+		data, err := l.opts.ReadFile(path)
+		if err != nil {
+			return fmt.Errorf("read config: %w", err)
+		}
+		return l.loadData(path, data, l.formatOf(path))
 	}
-	return l.loadFile(path, explicit)
+	return l.loadDefault(dirs.Config)
 }
 
-func (l *loader) loadFile(path string, explicit bool) error {
-	data, err := l.opts.ReadFile(path)
-	if err != nil {
-		if !explicit && errors.Is(err, fs.ErrNotExist) {
-			return nil
+// defaultFiles are the file names of the default config directory, one format
+// each.
+var defaultFiles = []string{"config.toml", "config.yaml", "config.yml"}
+
+// loadDefault loads the one config file of dir; two or more are an error, none
+// leaves the defaults.
+func (l *loader) loadDefault(dir string) error {
+	var names []string
+	var data []byte
+	for _, name := range defaultFiles {
+		b, err := l.opts.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return fmt.Errorf("read config: %w", err)
 		}
-		return fmt.Errorf("read config: %w", err)
+		names, data = append(names, name), b
 	}
-	var cfg Config
-	dec := toml.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&cfg); err != nil {
-		return decodeError(path, err)
+	switch len(names) {
+	case 0:
+		return nil
+	case 1:
+		path := filepath.Join(dir, names[0])
+		return l.loadData(path, data, l.formatOf(path))
+	default:
+		return fmt.Errorf("config: %s holds %s; keep one", dir, joinNames(names))
 	}
+}
+
+// joinNames renders "a", "a and b" or "a, b and c".
+func joinNames(names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1]
+}
+
+// formatOf picks the format of path: -format for stdin ("-", default TOML),
+// else the extension (.yaml and .yml are YAML, anything else TOML).
+func (l *loader) formatOf(path string) string {
+	if path == "-" {
+		if l.opts.Format == "" {
+			return formatTOML
+		}
+		return l.opts.Format
+	}
+	switch strings.ToLower(filepath.Ext(path)) {
+	case ".yaml", ".yml":
+		return formatYAML
+	default:
+		return formatTOML
+	}
+}
+
+// loadData decodes one config file strictly and layers it.
+func (l *loader) loadData(path string, data []byte, format string) error {
 	var m map[string]any
-	if err := toml.Unmarshal(data, &m); err != nil {
-		return decodeError(path, err)
+	if format == formatYAML {
+		var lines lineIndex
+		var err error
+		if m, lines, err = parseYAML(path, data); err != nil {
+			return err
+		}
+		if err = decodeYAMLStrict(path, m, lines); err != nil {
+			return err
+		}
+	} else {
+		var cfg Config
+		dec := toml.NewDecoder(bytes.NewReader(data))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&cfg); err != nil {
+			return decodeError(path, err)
+		}
+		if err := toml.Unmarshal(data, &m); err != nil {
+			return decodeError(path, err)
+		}
 	}
 	l.files = append(l.files, path)
 	l.apply(path, m)
