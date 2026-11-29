@@ -43,6 +43,7 @@ func Validate(c Config) []finding.Finding {
 
 	validateLayerRefs(c, add)
 	validateModels(c.Models, add)
+	validateOMP(c.Harness.OMP, add)
 	validateReasons(c.Permissions, add)
 	validateAutonomy("autonomy", c.Autonomy, add)
 	validateInstall("install", c.Install, add)
@@ -121,6 +122,31 @@ func validateModels(m Models, add func(string, string, ...any)) {
 				add("models.tiers."+name+".efforts."+h, "unknown harness %q (want one of %s)", h, harnessList())
 			}
 		}
+	}
+}
+
+// OMPModelRoles are the oh-my-pi model roles harness.omp.model_roles accepts,
+// in oh-my-pi's order (v19.3.0, packages/coding-agent/src/modes/view-model/
+// overlays/model-browser.ts MODEL_ROLE_IDS).
+func OMPModelRoles() []string {
+	return []string{"default", "smol", "slow", "vision", "plan", "commit", "tiny", "memory", "task", "advisor", "widget", "image", "web", "speech", "dictation", "judge"}
+}
+
+// validateOMP checks harness.omp.model_roles: every role is a known one with a
+// non-empty selector, and default does not contradict default_model.
+func validateOMP(o OMPSettings, add func(string, string, ...any)) {
+	for _, role := range slices.Sorted(maps.Keys(o.ModelRoles)) {
+		where := "harness.omp.model_roles." + role
+		if !slices.Contains(OMPModelRoles(), role) {
+			add(where, "unknown omp model role %q (want one of %s)", role, strings.Join(OMPModelRoles(), ", "))
+			continue
+		}
+		if strings.TrimSpace(o.ModelRoles[role]) == "" {
+			add(where, "must not be empty")
+		}
+	}
+	if d, m := o.ModelRoles["default"], o.DefaultModel; d != "" && m != "" && d != m {
+		add("harness.omp.model_roles.default", "conflicts with harness.omp.default_model (%q and %q): set one of them", d, m)
 	}
 }
 

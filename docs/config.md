@@ -194,7 +194,7 @@ Catalog (`models.catalog`), used by `agents models` and `agents doctor`:
 
 ### Model tiers
 
-A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
+A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`, `harness.omp.model_roles.default`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
 
 ## `[context]`, `[ui]`, `[notifications]`, `[voice]`
 
@@ -306,8 +306,21 @@ One table per harness. `instructions` (array of layer names) exists on all; `set
 | `harness.copilot`, `harness.vscode` | none besides `settings` and `instructions` |
 | `harness.codex` | `model`, `model_reasoning_effort`, `approval_policy`, `sandbox_mode` |
 | `harness.pi` | `default_provider`, `default_model`, `default_thinking_level`, `packages` (extra pi packages) |
-| `harness.omp` | `default_model`, `default_thinking_level`, `extensions` (extra oh-my-pi extensions, merged as a union) |
+| `harness.omp` | `default_model`, `default_thinking_level`, `model_roles` (model per oh-my-pi role, below), `extensions` (extra oh-my-pi extensions, merged as a union) |
 | `harness.antigravity` | `agent_mode`, `tool_permission`, `enable_terminal_sandbox`, `allow_non_workspace_access`, `allow` |
+
+`harness.omp.model_roles` maps an oh-my-pi model role to a selector `provider/id`, with an optional thinking suffix `:level` (`acme/small-1:low`). The known roles are `default`, `smol`, `slow`, `vision`, `plan`, `commit`, `tiny`, `memory`, `task`, `advisor`, `widget`, `image`, `web`, `speech`, `dictation` and `judge` (oh-my-pi v19.3.0); an unknown role or an empty selector is a validation error. Only the roles you set are written, into `modelRoles` of `config.yml` next to `default`. The `default` role is the session model: it is written from `model_roles.default`, else `default_model`, else the default tier, so the typed keys win over the tier. Setting both `model_roles.default` and `default_model` to different values is a validation error; set one of them.
+
+```toml
+[harness.omp]
+default_model = "acme/large-9"
+
+[harness.omp.model_roles]
+smol = "acme/small-1:low"
+commit = "acme/small-1"
+```
+
+Setting `smol` or `commit` changes what oh-my-pi uses today: while unset they inherit `default` (`smol` and `slow` inherit a configured `default`; `commit` resolves `commit`, then `smol`, then the chat roles starting with `default`; `tiny`, `memory` and `widget` follow `smol`, and `advisor` follows a configured `slow` only). For the other roles oh-my-pi applies its own default. `agents harness show omp`, `agents models show` and `agents doctor` list each role with its value and origin, or what it falls back to when unset.
 
 ## `[os.<goos>]` and `[profiles.<name>]`
 

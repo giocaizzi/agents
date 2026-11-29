@@ -227,7 +227,7 @@ func renderOMPRoles(w io.Writer, st term.Style, roles []ompRole) {
 		if note != "" {
 			note = st.D + note + st.O
 		}
-		rows[i] = []string{st.M + o.Role + st.O, value, o.FallsBackTo, note}
+		rows[i] = []string{st.M + o.Role + st.O, value, o.Origin, o.FallsBackTo, note}
 	}
-	tiersTable(w, st, []string{"ROLE", "VALUE", "FALLS BACK TO", "NOTE"}, rows)
+	tiersTable(w, st, []string{"ROLE", "VALUE", "ORIGIN", "FALLS BACK TO", "NOTE"}, rows)
 }

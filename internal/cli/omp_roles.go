@@ -3,10 +3,12 @@ package cli
 import "github.com/giocaizzi/agents/internal/config"
 
 // ompRole is one oh-my-pi model role: the value agents writes (empty when it
-// writes none), what OMP falls back to when the role is unset, and a note.
+// writes none) and where it comes from, what OMP falls back to when the role is
+// unset, and a note.
 type ompRole struct {
 	Role        string `json:"role"`
 	Value       string `json:"value"`
+	Origin      string `json:"origin"`
 	FallsBackTo string `json:"falls_back_to"`
 	Note        string `json:"note"`
 }
@@ -19,9 +21,10 @@ const (
 )
 
 // ompRoleTable returns the fallback of every OMP model role other than default,
-// from oh-my-pi v19.2.1 (https://github.com/can1357/oh-my-pi): docs/models.md
-// lines 852-873 and src/config/model-resolver.ts lines 1338-1404. agents
-// writes only modelRoles.default; every other role is shown as unset.
+// from oh-my-pi v19.3.0 (https://github.com/can1357/oh-my-pi): docs/models.md
+// lines 872-890, packages/coding-agent/src/config/model-resolver.ts lines
+// 1331-1364 and packages/coding-agent/src/commit/model-selection.ts line 46.
+// A role harness.omp.model_roles does not set is shown as unset.
 func ompRoleTable() []ompRole {
 	return []ompRole{
 		{Role: "smol", FallsBackTo: "default, else " + ompBuiltIn},
@@ -43,10 +46,21 @@ func ompRoleTable() []ompRole {
 }
 
 // ompRoleRows lists the OMP model roles in OMP's order: default with the model
-// agents writes, then every other role unset with its fallback.
+// agents writes, then every other role with the selector harness.omp.model_roles
+// sets (and its origin) or unset with its fallback.
 func ompRoleRows(r *config.Resolved) []ompRole {
 	s := sessionChoice(&r.Config, config.OMP)
 	rows := make([]ompRole, 0, 1+len(ompRoleTable()))
-	rows = append(rows, ompRole{Role: "default", Value: s.Model, FallsBackTo: "root"})
-	return append(rows, ompRoleTable()...)
+	def := ompRole{Role: "default", Value: s.Model, FallsBackTo: "root"}
+	if s.Model != "" {
+		def.Origin = s.Source
+	}
+	rows = append(rows, def)
+	for _, row := range ompRoleTable() {
+		if v := r.Config.Harness.OMP.ModelRoles[row.Role]; v != "" {
+			row = ompRole{Role: row.Role, Value: v, Origin: sourceTyped}
+		}
+		rows = append(rows, row)
+	}
+	return rows
 }

@@ -42,7 +42,7 @@ func sessionChoice(c *config.Config, h config.Harness) sessionRow {
 	typed := map[config.Harness][2]string{
 		config.Codex: {c.Harness.Codex.Model, c.Harness.Codex.ModelReasoningEffort},
 		config.Pi:    {c.Harness.Pi.DefaultModel, c.Harness.Pi.DefaultThinkingLevel},
-		config.OMP:   {c.Harness.OMP.DefaultModel, c.Harness.OMP.DefaultThinkingLevel},
+		config.OMP:   {cmp.Or(c.Harness.OMP.ModelRoles["default"], c.Harness.OMP.DefaultModel), c.Harness.OMP.DefaultThinkingLevel},
 	}[h]
 	typedModel, typedEffort := typed[0], typed[1]
 	var tierModel, tierEffort string
@@ -131,18 +131,5 @@ func renderModelsShow(w io.Writer, st term.Style, v modelsShowView) {
 	}
 
 	fmt.Fprintln(w)
-	st.Section(w, "OMP roles")
-	rows := make([][]string, len(v.OMPRoles))
-	for i, o := range v.OMPRoles {
-		value := st.D + "unset" + st.O
-		if o.Value != "" {
-			value = o.Value
-		}
-		note := o.Note
-		if note != "" {
-			note = st.D + note + st.O
-		}
-		rows[i] = []string{st.M + o.Role + st.O, value, o.FallsBackTo, note}
-	}
-	tiersTable(w, st, []string{"ROLE", "VALUE", "FALLS BACK TO", "NOTE"}, rows)
+	renderOMPRoles(w, st, v.OMPRoles)
 }

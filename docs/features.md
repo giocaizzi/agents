@@ -100,6 +100,7 @@ The table is Go code (`internal/feature`); it also feeds the descriptions in the
 | `harness.pi.packages` |  |  |  |  |  | ✓ |  |  |
 | `harness.omp.default_model` |  |  |  |  |  |  | ✓ |  |
 | `harness.omp.default_thinking_level` |  |  |  |  |  |  | ✓ |  |
+| `harness.omp.model_roles` |  |  |  |  |  |  | ✓ |  |
 | `harness.omp.extensions` |  |  |  |  |  |  | ✓ |  |
 | `harness.antigravity.agent_mode` |  |  |  |  |  |  |  | ✓ |
 | `harness.antigravity.tool_permission` |  |  |  |  |  |  |  | ✓ |
@@ -576,6 +577,7 @@ Documentation checked in 2026-11: https://github.com/can1357/oh-my-pi, coding-ag
 - `harness.omp.settings`: `~/.omp/agent/config.yml: (any key)`
 - `harness.omp.default_model`: `~/.omp/agent/config.yml: modelRoles`
 - `harness.omp.default_thinking_level`: `~/.omp/agent/config.yml: defaultThinkingLevel`
+- `harness.omp.model_roles`: `~/.omp/agent/config.yml: modelRoles`
 - `harness.omp.extensions`: `~/.omp/agent/config.yml: extensions`
 
 **Planned**

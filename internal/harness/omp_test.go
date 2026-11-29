@@ -144,6 +144,36 @@ func TestRenderOMPTypedPrecedence(t *testing.T) {
 	}
 }
 
+func TestRenderOMPModelRoles(t *testing.T) {
+	t.Parallel()
+	c := &config.Config{}
+	c.Models.Default = "main"
+	c.Models.Tiers = map[string]config.Tier{"main": {OMP: "acme/tier-model"}}
+	c.Harness.OMP.ModelRoles = map[string]string{"smol": "acme/small-1:low", "commit": "acme/small-2"}
+	b := newTestBuilder(c)
+	if err := renderOMP(c, b); err != nil {
+		t.Fatal(err)
+	}
+	tg := targetAt(t, b, filepath.Join("/home/u", ".omp", "agent", "config.yml"))
+	want := map[string]any{
+		"modelRoles": map[string]any{"default": "acme/tier-model", "smol": "acme/small-1:low", "commit": "acme/small-2"},
+	}
+	if diff := cmp.Diff(want, tg.Managed); diff != "" {
+		t.Errorf("tier default (-want +got):\n%s", diff)
+	}
+
+	c.Harness.OMP.ModelRoles["default"] = "acme/typed-role"
+	b = newTestBuilder(c)
+	if err := renderOMP(c, b); err != nil {
+		t.Fatal(err)
+	}
+	tg = targetAt(t, b, filepath.Join("/home/u", ".omp", "agent", "config.yml"))
+	want = map[string]any{"modelRoles": map[string]any{"default": "acme/typed-role", "smol": "acme/small-1:low", "commit": "acme/small-2"}}
+	if diff := cmp.Diff(want, tg.Managed); diff != "" {
+		t.Errorf("typed default (-want +got):\n%s", diff)
+	}
+}
+
 func TestRenderOMPAskTimeout(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

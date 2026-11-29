@@ -464,6 +464,7 @@ func harnessFeatures() []Feature {
 	out = append(out,
 		o("default_model", "Default model selector (provider/id).", "modelRoles"),
 		o("default_thinking_level", "Default thinking level.", "defaultThinkingLevel"),
+		o("model_roles", "Model selector (provider/id[:level]) per omp model role.", "modelRoles"),
 		o("extensions", "omp extension packages or directories.", "extensions"),
 	)
 	a := func(key, summary, native string) Feature {
