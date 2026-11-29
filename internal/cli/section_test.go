@@ -115,26 +115,6 @@ func TestSectionRows_Redaction(t *testing.T) {
 	}
 }
 
-func TestMCPSecret(t *testing.T) {
-	t.Parallel()
-	for key, want := range map[string]bool{
-		"mcp.servers.a.env.X":                        true,
-		"mcp.servers.a.headers.Authorization":        true,
-		"mcp.servers.a.oauth.client_id":              true,
-		"mcp.servers.a.oauth.callback_port":          false,
-		"mcp.servers.a.url":                          false,
-		"mcp.workspaces.w.servers.a.env.X":           true,
-		"mcp.workspaces.w.servers.a.headers.H":       true,
-		"mcp.workspaces.w.servers.a.oauth.client_id": true,
-		"mcp.workspaces.w.path":                      false,
-		"models.default":                             false,
-	} {
-		if got := mcpSecret(key); got != want {
-			t.Errorf("mcpSecret(%q) = %v, want %v", key, got, want)
-		}
-	}
-}
-
 func TestOriginLines_MatchesRows(t *testing.T) {
 	t.Parallel()
 	r := sectionResolved()

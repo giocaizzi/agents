@@ -98,22 +98,6 @@ func renderSection(w io.Writer, st term.Style, title string, rows []sectionRow, 
 	}
 }
 
-// mcpSecret reports whether key holds a value that must not be printed: the
-// env and headers values and the OAuth client id of an MCP server, global or
-// workspace.
-func mcpSecret(key string) bool {
-	rest, ok := strings.CutPrefix(key, "mcp.servers.")
-	if !ok {
-		var ws string
-		ws, ok = strings.CutPrefix(key, "mcp.workspaces.")
-		if !ok {
-			return false
-		}
-		_, rest, ok = strings.Cut(ws, ".servers.")
-		if !ok {
-			return false
-		}
-	}
-	return strings.Contains(rest, ".env.") || strings.Contains(rest, ".headers.") ||
-		strings.HasSuffix(rest, ".oauth.client_id")
-}
+// mcpSecret reports whether key holds a value that must not be printed; it
+// is the shared classifier config.SecretKey.
+func mcpSecret(key string) bool { return config.SecretKey(key) }
