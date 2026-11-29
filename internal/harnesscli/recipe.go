@@ -418,9 +418,10 @@ func samePath(goos, a, b string) bool { return norm(goos, a) == norm(goos, b) }
 var versionRe = regexp.MustCompile(`\d+\.\d+\.\d+\S*`)
 
 // ParseVersion returns the first x.y.z token of a --version output, or
-// "unknown".
+// "unknown". Sentence punctuation after the token ("GitHub Copilot CLI
+// 1.0.117.") is not part of the version.
 func ParseVersion(out string) string {
-	if v := versionRe.FindString(out); v != "" {
+	if v := strings.TrimRight(versionRe.FindString(out), ".,;:)]'\""); v != "" {
 		return v
 	}
 	return versionUnknown
