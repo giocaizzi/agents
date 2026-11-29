@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -26,6 +27,12 @@ func TestRenderFindings_ColoursWhere(t *testing.T) {
 // returns stdout with the temp directory replaced by <tmp>.
 func screenRun(t *testing.T, cfg string, args ...string) (code int, stdout string) {
 	t.Helper()
+	return screenRunTTY(t, false, cfg, args...)
+}
+
+// screenRunTTY is screenRun with stdout reported as a terminal when tty.
+func screenRunTTY(t *testing.T, tty bool, cfg string, args ...string) (code int, stdout string) {
+	t.Helper()
 	root := t.TempDir()
 	path := filepath.Join(root, "config.toml")
 	if cfg != "" {
@@ -38,6 +45,7 @@ func screenRun(t *testing.T, cfg string, args ...string) (code int, stdout strin
 		Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb, GOOS: "linux", Version: "1.2.3",
 		Getenv:   func(k string) string { return map[string]string{"HOME": root, "AGENTS_CONFIG": path}[k] },
 		Hostname: func() (string, error) { return "box", nil },
+		IsTTY:    func(io.Writer) bool { return tty },
 	}
 	code = d.Run(t.Context(), args)
 	return code, strings.ReplaceAll(out.String(), root, "<tmp>")
@@ -118,5 +126,33 @@ func TestVersionJSON(t *testing.T) {
 		if !strings.Contains(out, key) {
 			t.Errorf("missing key %s in %s", key, out)
 		}
+	}
+}
+
+const showCfg = "schema_version = 1\nharnesses = [\"claude\", \"codex\"]\n[models]\ndefault = \"main\"\n[models.tiers.main]\nclaude = \"m1\"\n"
+
+func TestScreenConfigShow(t *testing.T) {
+	t.Parallel()
+	for _, args := range [][]string{{"config", "show"}, {"config"}} {
+		code, out := screenRunTTY(t, true, showCfg, args...)
+		if code != 0 {
+			t.Fatalf("code = %d, out = %s", code, out)
+		}
+		name := "screen_config_show"
+		if len(args) == 1 {
+			name = "screen_config"
+		}
+		assertGolden(t, name, out)
+	}
+}
+
+func TestConfigShow_NonTTYIsRawAndStable(t *testing.T) {
+	t.Parallel()
+	_, out := screenRunTTY(t, false, showCfg, "config", "show")
+	want := "# files: <tmp>/config.toml\n# profile: none\n# harnesses (configured): claude, codex\n\n" +
+		"schema_version = 1\nharnesses = ['claude', 'codex']\n\n[models]\ndefault = 'main'\n\n[models.tiers]\n[models.tiers.main]\nclaude = 'm1'\n\n" +
+		"[instructions]\ndir = '<tmp>/.config/agents/instructions'\n\n[install]\nenabled = true\n"
+	if out != want {
+		t.Errorf("non-TTY output changed:\n%q\nwant\n%q", out, want)
 	}
 }
