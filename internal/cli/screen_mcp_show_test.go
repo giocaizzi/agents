@@ -65,6 +65,9 @@ func runMCPShowCmd(t *testing.T, cfg string, args ...string) mcpRunResult {
 		s = strings.ReplaceAll(s, root, "/ws/app")
 		s = strings.ReplaceAll(s, filepath.ToSlash(home), "<home>")
 		s = strings.ReplaceAll(s, home, "<home>")
+		// -json escapes a Windows separator: mask the escaped paths too.
+		s = strings.ReplaceAll(s, strings.ReplaceAll(root, `\`, `\\`), "/ws/app")
+		s = strings.ReplaceAll(s, strings.ReplaceAll(home, `\`, `\\`), "<home>")
 		return runOfSpaces.ReplaceAllString(s, "  ") // column widths depend on the temporary paths
 	}
 	return mcpRunResult{code: code, out: norm(out.String()), err: norm(errb.String())}
