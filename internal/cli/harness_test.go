@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -569,6 +570,10 @@ func assertScreenGolden(t *testing.T, name, got string) {
 	t.Helper()
 	if strings.ContainsRune(got, '\x1b') {
 		t.Fatalf("golden %s: output has an escape byte", name)
+	}
+	if runtime.GOOS == "windows" {
+		// Goldens hold slash paths (see slashPaths in golden_test.go).
+		got = strings.ReplaceAll(strings.ReplaceAll(got, `\\`, "/"), `\`, "/")
 	}
 	path := filepath.Join("testdata", name+".golden")
 	if f := flag.Lookup("update"); f != nil && f.Value.String() == "true" {

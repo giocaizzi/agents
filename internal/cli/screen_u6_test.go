@@ -149,9 +149,9 @@ func TestScreenConfigShow(t *testing.T) {
 func TestConfigShow_NonTTYIsRawAndStable(t *testing.T) {
 	t.Parallel()
 	_, out := screenRunTTY(t, false, showCfg, "config", "show")
-	want := "# files: <tmp>/config.toml\n# profile: none\n# harnesses (configured): claude, codex\n\n" +
+	want := "# files: " + filepath.FromSlash("<tmp>/config.toml") + "\n# profile: none\n# harnesses (configured): claude, codex\n\n" +
 		"schema_version = 1\nharnesses = ['claude', 'codex']\n\n[models]\ndefault = 'main'\n\n[models.tiers]\n[models.tiers.main]\nclaude = 'm1'\n\n" +
-		"[instructions]\ndir = '<tmp>/.config/agents/instructions'\n\n[install]\nenabled = true\n"
+		"[instructions]\ndir = '" + filepath.FromSlash("<tmp>/.config/agents/instructions") + "'\n\n[install]\nenabled = true\n"
 	if out != want {
 		t.Errorf("non-TTY output changed:\n%q\nwant\n%q", out, want)
 	}

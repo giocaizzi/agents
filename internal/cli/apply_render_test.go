@@ -183,14 +183,15 @@ func TestRenderOutsideATerminalIsUndecorated(t *testing.T) {
 	if code := d.Run(context.Background(), []string{"render", "-harness", "omp", "-file", cfg}); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
-	if diff := cmp.Diff("# /home/acme/.omp/agent/config.yml (omp, yaml)\n  no managed keys\n", out.String()); diff != "" {
+	header := "# " + filepath.FromSlash("/home/acme/.omp/agent/config.yml") + " (omp, yaml)\n"
+	if diff := cmp.Diff(header+"  no managed keys\n", out.String()); diff != "" {
 		t.Errorf("summary mode (-want +got):\n%s", diff)
 	}
 	out.Reset()
 	if code := d.Run(context.Background(), []string{"render", "-full", "-harness", "omp", "-file", cfg}); code != 0 {
 		t.Fatalf("exit = %d", code)
 	}
-	if !strings.HasPrefix(out.String(), "# /home/acme/.omp/agent/config.yml (omp, yaml)\n") || strings.Contains(out.String(), "──") {
+	if !strings.HasPrefix(out.String(), header) || strings.Contains(out.String(), "──") {
 		t.Errorf("full mode:\n%s", out.String())
 	}
 }

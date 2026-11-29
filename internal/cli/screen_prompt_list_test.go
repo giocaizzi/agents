@@ -18,8 +18,13 @@ func TestScreenPromptList(t *testing.T) {
 		t.Fatalf("code=%d stderr=%q", code, stderr)
 	}
 	// Temp paths vary in length: mask them and collapse the padding.
-	got := strings.ReplaceAll(stdout, e.cfg, "<cfg>")
-	got = strings.ReplaceAll(got, e.dir, "<dir>")
+	got := stdout
+	for _, m := range [][2]string{{e.cfg, "<cfg>"}, {e.dir, "<dir>"}} {
+		path, mark := m[0], m[1]
+		got = strings.ReplaceAll(got, path, mark)
+		// The Config section prints values as JSON, escaping a Windows \.
+		got = strings.ReplaceAll(got, strings.ReplaceAll(path, `\`, `\\`), mark)
+	}
 	assertGolden(t, "screen_prompt_list", regexp.MustCompile(` {2,}`).ReplaceAllString(got, "  "))
 }
 

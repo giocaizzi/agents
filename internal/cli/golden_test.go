@@ -3,6 +3,7 @@ package cli
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,7 @@ func assertGolden(t *testing.T, name, got string) {
 	if strings.ContainsRune(got, '\x1b') {
 		t.Fatalf("golden %s: output has an escape byte; render with an empty term.Style", name)
 	}
+	got = slashPaths(got)
 	path := filepath.Join("testdata", name+".golden")
 	if *update {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -33,6 +35,16 @@ func assertGolden(t *testing.T, name, got string) {
 	if diff := cmp.Diff(strings.ReplaceAll(string(want), "\r\n", "\n"), got); diff != "" {
 		t.Errorf("output differs from %s (-want +got):\n%s", path, diff)
 	}
+}
+
+// slashPaths turns Windows path separators into slashes, so one golden holds
+// the screen of every OS: goldens are written on Unix and hold no backslash.
+// A JSON-escaped separator (\\) becomes one slash too.
+func slashPaths(s string) string {
+	if runtime.GOOS != "windows" {
+		return s
+	}
+	return strings.ReplaceAll(strings.ReplaceAll(s, `\\`, "/"), `\`, "/")
 }
 
 func TestAssertGolden(t *testing.T) {
