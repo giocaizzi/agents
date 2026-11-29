@@ -118,9 +118,99 @@ func sortSnapshots(snaps []usg.Snapshot) []usg.Snapshot {
 	return out
 }
 
+// usageDoc is the -json document of usage.
+type usageDoc struct {
+	SchemaVersion int             `json:"schema_version"`
+	GeneratedAt   time.Time       `json:"generated_at"`
+	Providers     []usageProvider `json:"providers"`
+}
+
+type usageProvider struct {
+	Provider  string       `json:"provider"`
+	Account   string       `json:"account"`
+	Plan      usagePlan    `json:"plan"`
+	Harnesses []string     `json:"harnesses"`
+	Status    string       `json:"status"`
+	Stale     bool         `json:"stale"`
+	FetchedAt *time.Time   `json:"fetched_at"`
+	Note      string       `json:"note"`
+	Limits    []usageLimit `json:"limits"`
+}
+
+type usagePlan struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+type usageAmount struct {
+	Value float64 `json:"value"`
+	Unit  string  `json:"unit"`
+}
+
+type usageLimit struct {
+	Name      string       `json:"name"`
+	Scope     string       `json:"scope"`
+	Used      *usageAmount `json:"used"`
+	Remaining *usageAmount `json:"remaining"`
+	Cap       *usageAmount `json:"cap"`
+	Percent   *float64     `json:"percent"`
+	ResetsAt  *time.Time   `json:"resets_at"`
+	Hidden    bool         `json:"hidden"`
+	Disabled  bool         `json:"disabled"`
+	Note      string       `json:"note"`
+}
+
+func amountView(a *usg.Amount) *usageAmount {
+	if a == nil {
+		return nil
+	}
+	return &usageAmount{Value: a.Value, Unit: a.Unit}
+}
+
+func utcPtr(t *time.Time) *time.Time {
+	if t == nil || t.IsZero() {
+		return nil
+	}
+	u := t.UTC()
+	return &u
+}
+
+// usageView builds the -json document from the snapshots, after sanitized and
+// in the order of the screen.
+func usageView(snaps []usg.Snapshot, now time.Time) usageDoc {
+	clean := make([]usg.Snapshot, len(snaps))
+	for i, s := range snaps {
+		clean[i] = sanitized(s)
+	}
+	doc := usageDoc{SchemaVersion: 1, GeneratedAt: now.UTC(), Providers: []usageProvider{}}
+	for _, s := range sortSnapshots(clean) {
+		p := usageProvider{
+			Provider:  s.Provider,
+			Account:   s.Account,
+			Plan:      usagePlan{Name: s.Plan.Name, Kind: string(s.Plan.Kind)},
+			Harnesses: nonNil(s.Harnesses),
+			Status:    string(s.Status),
+			Stale:     s.Status == usg.StatusStale,
+			FetchedAt: utcPtr(&s.FetchedAt),
+			Note:      s.Note,
+			Limits:    []usageLimit{},
+		}
+		for _, l := range s.Limits {
+			p.Limits = append(p.Limits, usageLimit{
+				Name: l.Name, Scope: string(l.Scope),
+				Used: amountView(l.Used), Remaining: amountView(l.Remaining), Cap: amountView(l.Cap),
+				Percent: l.UsedPct, ResetsAt: utcPtr(l.ResetsAt),
+				Hidden: l.Hidden, Disabled: l.Disabled, Note: l.Note,
+			})
+		}
+		doc.Providers = append(doc.Providers, p)
+	}
+	return doc
+}
+
 // renderUsage writes the report.
 func renderUsage(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time) {
-	fmt.Fprintf(w, "%sagents usage — subscription usage per provider account%s\n\n", st.B, st.O)
+	st.Heading(w, "usage", "subscription usage per provider account", "")
 
 	clean := make([]usg.Snapshot, len(snaps))
 	for i, s := range snaps {
@@ -155,7 +245,7 @@ func renderUsage(w io.Writer, st term.Style, snaps []usg.Snapshot, now time.Time
 			fmt.Fprintln(w, limitLine(st, l, nameW, now))
 		}
 		if msg := warning(s); msg != "" {
-			fmt.Fprintf(w, "  %s!%s %s\n", st.Y, st.O, msg)
+			fmt.Fprintf(w, "  %s %s\n", st.Glyph(term.Warn), msg)
 		}
 		fmt.Fprintln(w)
 	}
