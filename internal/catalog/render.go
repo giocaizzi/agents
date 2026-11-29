@@ -223,22 +223,35 @@ func alignColumns(header []string, tables [][][]string) {
 	}
 }
 
+// indented writes the table with two more spaces of indent, so its rows sit
+// under the section title.
+func indented(w io.Writer, st term.Style, header []string, rows [][]string) {
+	var b strings.Builder
+	st.Table(&b, header, rows)
+	for line := range strings.Lines(b.String()) {
+		fmt.Fprint(w, "  "+line)
+	}
+}
+
 func termTier(w io.Writer, st term.Style, tier string, header []string, rows [][]string) {
-	fmt.Fprintf(w, "\n%s%s%s %s(%d)%s\n", st.B, title(tier), st.O, st.D, len(rows), st.O)
+	st.Section(w, fmt.Sprintf("%s %s(%d)%s", title(tier), st.D, len(rows), st.O))
 	if len(rows) == 0 {
-		fmt.Fprintf(w, "  %snone%s\n", st.D, st.O)
+		fmt.Fprint(w, "  ")
+		st.Empty(w, "")
 		return
 	}
-	st.Table(w, header, rows)
+	indented(w, st, header, rows)
 }
 
 func termUntiered(w io.Writer, st term.Style, header []string, rows [][]string) {
-	fmt.Fprintf(w, "\n%sUntiered%s %s(%d)%s\n", st.B, st.O, st.D, len(rows), st.O)
 	if len(rows) == 0 {
-		fmt.Fprintf(w, "  %s✓%s every tracked model has a tier\n", st.G, st.O)
+		st.Section(w, fmt.Sprintf("Untiered %s(0)%s", st.D, st.O))
+		fmt.Fprint(w, "  ")
+		st.Empty(w, "every tracked model has a tier")
 		return
 	}
-	st.Table(w, header, rows)
+	st.Section(w, fmt.Sprintf("%s Untiered %s(%d)%s", st.Glyph(term.Warn), st.D, len(rows), st.O))
+	indented(w, st, header, rows)
 }
 
 func termBest(w io.Writer, st term.Style, c Catalog) {
@@ -246,7 +259,8 @@ func termBest(w io.Writer, st term.Style, c Catalog) {
 	if len(bw) == 0 {
 		return
 	}
-	fmt.Fprintf(w, "\n%sBest when%s\n", st.B, st.O)
+	fmt.Fprintln(w)
+	st.Section(w, "Best when")
 	rows := make([][]string, 0, len(bw))
 	for _, x := range bw {
 		name := st.M + x.name + st.O
@@ -255,15 +269,15 @@ func termBest(w io.Writer, st term.Style, c Catalog) {
 		}
 		rows = append(rows, []string{x.label, name, st.G + "#" + strconv.Itoa(x.rank) + st.O})
 	}
-	st.Table(w, []string{"CATEGORY", termModel, "RANK"}, rows)
+	indented(w, st, []string{"CATEGORY", termModel, "RANK"}, rows)
 }
 
-// WriteTerminal prints the catalog as coloured tables: one per tier, then
+// WriteTerminal prints the catalog screen: a heading, then one section per tier, then
 // untiered models, then the best model per arena category.
 func WriteTerminal(w io.Writer, st term.Style, c Catalog) {
 	ext := externalColumns(c)
-	fmt.Fprintf(w, "%sModel tiers%s %s· synced %s · arena %s %s%s\n",
-		st.B, st.O, st.D, c.SyncedAt, c.Sources.Arena.Board, c.Sources.Arena.PublishDate, st.O)
+	st.Heading(w, "models", "tier list",
+		fmt.Sprintf("catalog %s · arena %s", c.SyncedAt, c.Sources.Arena.PublishDate))
 
 	header := append([]string{termModel, "PROVIDER", "ID", "$IN", "$OUT", "$CACHE", "CTX"}, rankTerm()...)
 	for _, e := range ext {
@@ -277,6 +291,7 @@ func WriteTerminal(w io.Writer, st term.Style, c Catalog) {
 	alignColumns(header, tables)
 	for i, tier := range Tiers() {
 		termTier(w, st, tier, header, tables[i])
+		fmt.Fprintln(w)
 	}
 	termUntiered(w, st, header, tables[len(Tiers())])
 	termBest(w, st, c)
@@ -285,5 +300,5 @@ func WriteTerminal(w io.Writer, st term.Style, c Catalog) {
 	if len(ext) > 0 {
 		note += " · Benchmarks: Epoch AI, CC-BY"
 	}
-	fmt.Fprintf(w, "\n%s%s%s\n", st.D, note, st.O)
+	fmt.Fprintf(w, "\n  %s%s%s\n", st.D, note, st.O)
 }

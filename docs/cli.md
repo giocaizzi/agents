@@ -176,9 +176,9 @@ Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` a
 
 | Command | Meaning |
 |---|---|
-| `models [-file models.json]` | Terminal tables of model tiers, costs and rankings from the catalog cache |
-| `models tiers [-json]` | Matrix of what each tier gets per harness, then each assigned agent's tier and effective model per harness |
-| `models sync [-file models.json]` | Fetch live model and benchmark data and write `<cache>/models.json` |
+| `models [-file models.json] [-json]` | Screen of model tiers, costs and rankings from the catalog cache. `-json`: `{"synced_at", "tiers": [{"name", "models": [{"id", "name", "provider", "rank": {"text", "code"}, "price"}]}], "untiered": [{"id", "reason"}]}`; a rank of 0 means unranked, `price` is absent without a first-party price |
+| `models tiers [-json]` | Matrix of what each tier gets per harness, then each assigned agent's tier and effective model per harness. `-json`: `{"harnesses", "default", "tiers", "agents"}`, empty lists as `[]` |
+| `models sync [-file models.json] [-json]` | Fetch live model and benchmark data and write `<cache>/models.json`; prints `✓ synced N models`, with warnings under a `Warnings` section. `-json`: `{"models", "arena", "untiered": [{"id", "reason"}], "stale": []}` |
 
 In `models tiers` a cell is the tier's model id, `plugin default` (the tier has no model for that harness), `session model` (written as the main session model) or `unsupported` (the harness has no per-agent setting, so the plugin's model applies).
 

@@ -51,7 +51,6 @@ var (
 		"config": "U6", "config show": "U6", "config init": "U6", "config features": "U6",
 		"prompt show": "U6", "prompt matrix": "U6", "prompt check": "U6",
 		"mcp sync": "U4", "mcp add": "U4",
-		"models": "U2", "models tiers": "U2", "models sync": "U2",
 		"plugins": "U5", "plugins list": "U5", "plugins update": "U5", "plugins prune": "U5", "version": "U6",
 	}
 	screenRaw = map[string]string{
