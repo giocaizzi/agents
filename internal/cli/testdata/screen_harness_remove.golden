@@ -1,0 +1,6 @@
+agents harness remove   dry run
+
+  [dry-run] remove codex npm
+      npm uninstall -g @openai/codex
+
+  1 planned

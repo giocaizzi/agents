@@ -1,0 +1,6 @@
+agents harness install   dry run
+
+  [dry-run] install pi npm
+      npm install -g @earendil-works/pi-coding-agent --ignore-scripts
+
+  1 planned

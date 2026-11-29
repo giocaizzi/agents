@@ -47,7 +47,6 @@ func TestAssertGolden(t *testing.T) {
 var (
 	screenPending = map[string]string{
 		"check": "U6", "render": "U4", "apply": "U4",
-		"harness": "U3", "harness status": "U3", "harness install": "U3", "harness remove": "U3",
 		"config": "U6", "config show": "U6", "config init": "U6", "config features": "U6",
 		"prompt show": "U6", "prompt matrix": "U6", "prompt check": "U6",
 		"mcp sync": "U4", "mcp add": "U4",
