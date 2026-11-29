@@ -76,6 +76,14 @@ See [install.md](install.md) for OS defaults, allowed methods and removal paths.
 
 Prints each target path with its owner and format and, on the next line, the top-level keys `agents` manages in it, without writing anything. `-full` prints the managed content of each target instead (secrets redacted). `-harness <name>` limits the output to one harness.
 
+| Flag | Meaning |
+|---|---|
+| `-harness <name>` | Only the targets of this harness |
+| `-full` | Print the managed content of each target (secrets redacted) |
+| `-json` | Print `{"schema_version":1,"targets":[{"path","owner","format","check_only","managed_keys":[...],"content"}]}`. `content` is present only with `-full`, exactly the redacted text the text mode prints |
+
+On a terminal each target gets a `── <path> ──` header with `owner`, `format` and `managed` lines (`mode  check only` for a check-only target), followed, with `-full`, by the raw body. When stdout is not a terminal the output is the plain one-line `# <path> (<owner>, <format>)` header, the summary line and the raw body, byte for byte as before, so pipes and redirects stay copy-pasteable. `NO_COLOR` removes colour only, not the header block.
+
 For OMP, `autonomy.ask_timeout = "60s"` renders native `ask.timeout: 60`; fractional durations retain fractional seconds and `"0"` disables the timeout. An empty value leaves it unmanaged. A malformed duration fails rendering with an `autonomy.ask_timeout` error (exit 1), rather than silently ignoring it. Explicit native settings override a valid shared value; see the [configuration reference](config.md#autonomy) for details.
 
 ### `apply`
@@ -86,25 +94,32 @@ Installs missing CLIs for explicitly selected harnesses, writes native files, th
 |---|---|
 | `-n` | Preview installer/removal commands and native file diffs; change nothing and write no state |
 | `-prune` | Enable `install.prune` for this run: remove agents-installed CLIs no longer selected |
+| `-json` | Print one JSON document instead of the screen (below) |
 
 Pruning requires an explicit `harnesses` list and is refused with `error prune` (exit 1) for auto-detection or when `-harnesses` narrows the run. Install/file work still proceeds. Failures do not stop other harnesses or file targets; any `error` or `refused` result gives exit 1.
 
-Stdout action lines use stable first words; warnings, error causes and installer output go to stderr:
+Stdout is one result screen, shared with `mcp sync`: a `Harness CLIs` section with one glyph row per CLI action (`✓ installed claude npm 2.1.0`, `i would install ...` with `-n` followed by the commands that would run, `! drift`, `✗ refused remove`, `✗ error install claude`), a `Native files` section with one row per target, and a count footer such as `2 changed · 1 unchanged · 1 refused`. With `-n` the heading carries a dim `dry run` and each changed target is followed by its diff. Warnings, error causes and installer output go to stderr.
 
-| Line | Meaning |
+| Native file row | Meaning |
 |---|---|
-| `create <path>`, `update <path>`, `unchanged <path>` | Native file created, changed or already current |
-| `delete <path>` | A file agents made is no longer produced |
-| `drift <path>` | A check-only target differs, or an edited retired text file is kept and forgotten |
-| `refused <path>` | A symlinked file target is refused |
-| `error <path>` | Native file operation failed |
-| `install <harness> <method> [<version>]` | CLI installed, or would be installed with `-n` |
-| `remove <harness> <method>` | CLI removed, or would be removed with `-n` |
-| `drift remove <harness>` | CLI ownership no longer matches; entry forgotten, CLI left alone (exit 0) |
-| `error install <harness>`, `error remove <harness>`, `error prune` | CLI action or prune selection failed (exit 1) |
-| `refused remove <harness>` | Explicit removal of a user-installed CLI refused (exit 1) |
+| `+ created <path>`, `~ updated <path>`, `= unchanged <path>` | Native file created, changed or already current (a dim `N keys` counts the managed top-level keys) |
+| `- deleted <path>` | A file agents made is no longer produced |
+| `! drift <path>` | A check-only target differs, or an edited retired text file is kept and forgotten |
+| `✗ refused <path>` | A symlinked file target is refused (exit 1) |
+| `✗ error <path>` | Native file operation failed (exit 1) |
 
-With `-n`, the install/removal command lines follow their action line. Present CLIs print nothing during `apply`; inspect them with `agents harness status`.
+The diff of a dry run is the engine's text byte for byte when colour is off; with colour it is indented, `+` lines green and `-` lines red. A CLI whose ownership no longer matches reports `drift` and is forgotten, the CLI is left alone (exit 0). Present CLIs are not listed during `apply`; inspect them with `agents harness status`.
+
+`-json` prints exactly what the screen prints, nothing more, because a diff can come from `${ENV}` expansion and stays redacted:
+
+```json
+{"schema_version":1,"dry_run":true,
+ "targets":[{"path":"...","owner":"claude","status":"create","keys":["model"],"diff":"...","error":""}],
+ "install":[{"harness":"claude","action":"install","status":"planned","error":"","commands":["..."]}],
+ "summary":{"changed":1,"unchanged":0,"refused":0,"drift":0,"errors":0}}
+```
+
+`status` of a target is `create`, `update`, `delete`, `unchanged`, `drift`, `refused` or `error`; `diff` is set only with `-n`. `status` of an install entry is `done`, `planned`, `present`, `drift`, `refused` or `error`. Lists are `[]`, never `null`. The exit status is the same as in text mode; a failure before the document exists (config, validation) prints text on stderr and leaves stdout empty.
 
 How apply treats files:
 
@@ -133,10 +148,12 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 
 | Command | Meaning |
 |---|---|
-| `mcp sync [-n] [-account id] [path]` | Without a path, write the MCP files of every configured workspace (`mcp.workspaces`). With a path, write that directory's native MCP files from its `.mcp.json` for the selected harnesses |
+| `mcp sync [-n] [-json] [-account id] [path]` | Without a path, write the MCP files of every configured workspace (`mcp.workspaces`). With a path, write that directory's native MCP files from its `.mcp.json` for the selected harnesses |
 | `mcp add [-type t] [-env K=V] [-header 'H: V'] [-dir d] [-no-sync] [-account id] <name> <commandOrUrl> [args...]` | Add or update a server in `<dir>/.mcp.json`, then sync unless `-no-sync` |
 
 A workspace with `expand_env = true` gets expanded values (plaintext, `0600`) for every harness; `mcp sync` refuses it before writing when the workspace is inside a git work tree.
+
+`mcp sync` prints the same result screen as `apply` (heading `agents mcp sync`, a `Native files` section, a count footer); `-json` prints the same document, `schema_version` 1, with `install` always `[]`. `mcp add` prints `✓ added server "<name>" to .mcp.json`, then that screen unless `-no-sync`; it has no `-json`.
 
 `mcp sync` only touches the harnesses currently selected in `harnesses`. It does not remove the workspace file of a harness you dropped; delete that file by hand.
 

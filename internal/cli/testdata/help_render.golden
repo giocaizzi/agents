@@ -14,6 +14,8 @@ OPTIONS
     	print only the targets of this harness
   -harnesses string
     	comma-separated harnesses to configure (overrides $AGENTS_HARNESSES)
+  -json
+    	print the targets as JSON
   -profile string
     	profile to select (overrides $AGENTS_PROFILE and the profile key)
   -h, --help

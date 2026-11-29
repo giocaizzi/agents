@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
 	"strings"
@@ -33,6 +34,7 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 	cf := addConfigFlags(fs)
 	only := fs.String("harness", "", "print only the targets of this harness")
 	full := fs.Bool("full", false, "print the managed content of each target, not only its keys")
+	asJSON := fs.Bool("json", false, "print the targets as JSON")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -53,32 +55,129 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 		return exitFindings
 	}
 	want := strings.ToLower(strings.TrimSpace(*only))
+	var targets []apply.Target
 	for _, t := range plan.Targets {
-		if want != "" && t.Owner != want {
-			continue
+		if want == "" || t.Owner == want {
+			targets = append(targets, t)
 		}
-		note := ""
-		if t.CheckOnly {
-			note = ", check only"
-		}
-		st := term.NewStyle(d.Stdout, d.Getenv)
-		fmt.Fprintf(d.Stdout, "%s# %s%s (%s, %s%s)\n", st.B, t.Path, st.O, t.Owner, formatName(t.Format), note)
-		if !*full {
-			fmt.Fprintf(d.Stdout, "  %s%s%s\n", st.D, managedSummary(t), st.O)
-			continue
-		}
-		body, err := managedText(t)
+	}
+	if *asJSON {
+		return d.renderJSON(targets, *full)
+	}
+	return d.renderText(targets, *full)
+}
+
+// renderJSON prints the -json document; nothing reaches stdout when a body
+// cannot be built.
+func (d Deps) renderJSON(targets []apply.Target, full bool) int {
+	docs := make([]renderTargetDoc, 0, len(targets))
+	for _, t := range targets {
+		doc, err := buildRenderDoc(t, full)
 		if err != nil {
 			fmt.Fprintf(d.Stderr, "%s: %v\n", t.Path, err)
 			return exitFindings
 		}
-		body = apply.Redact(body, t.Sensitive)
+		docs = append(docs, doc)
+	}
+	if err := writeJSON(d.Stdout, renderDoc{SchemaVersion: 1, Targets: docs}); err != nil {
+		return d.fail(commandRender, err)
+	}
+	return exitOK
+}
+
+// renderText prints each target: a decorated header block on a terminal, the
+// plain one-line header otherwise, then the summary or, with full, the raw body.
+func (d Deps) renderText(targets []apply.Target, full bool) int {
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	decorate := d.tty(d.Stdout)
+	for i, t := range targets {
+		writeRenderHeader(d.Stdout, st, t, decorate, i > 0)
+		if !full {
+			if !decorate {
+				fmt.Fprintf(d.Stdout, "  %s%s%s\n", st.D, managedSummary(t), st.O)
+			}
+			continue
+		}
+		body, err := renderBody(t)
+		if err != nil {
+			fmt.Fprintf(d.Stderr, "%s: %v\n", t.Path, err)
+			return exitFindings
+		}
+		if decorate {
+			fmt.Fprintln(d.Stdout)
+		}
 		fmt.Fprint(d.Stdout, body)
 		if !strings.HasSuffix(body, "\n") {
 			fmt.Fprintln(d.Stdout)
 		}
 	}
 	return exitOK
+}
+
+// writeRenderHeader prints the header of one target: the decorated block on a
+// terminal (after a blank line when it is not the first), else the plain
+// one-line header.
+func writeRenderHeader(w io.Writer, st term.Style, t apply.Target, decorate, notFirst bool) {
+	if decorate {
+		if notFirst {
+			fmt.Fprintln(w)
+		}
+		writeRenderBlock(w, st, t)
+		return
+	}
+	note := ""
+	if t.CheckOnly {
+		note = ", check only"
+	}
+	fmt.Fprintf(w, "%s# %s%s (%s, %s%s)\n", st.B, t.Path, st.O, t.Owner, formatName(t.Format), note)
+}
+
+// renderBody is the managed content of t with its secrets redacted.
+func renderBody(t apply.Target) (string, error) {
+	body, err := managedText(t)
+	if err != nil {
+		return "", err
+	}
+	return apply.Redact(body, t.Sensitive), nil
+}
+
+// writeRenderBlock prints the decorated header of one target on a terminal.
+func writeRenderBlock(w io.Writer, st term.Style, t apply.Target) {
+	fmt.Fprintf(w, "%s── %s ──%s\n", st.B, sanitize(t.Path), st.O)
+	pairs := [][2]string{{"owner", t.Owner}, {"format", formatName(t.Format)}}
+	if t.CheckOnly {
+		pairs = append(pairs, [2]string{"mode", "check only"})
+	}
+	pairs = append(pairs, [2]string{"managed", managedSummary(t)})
+	st.KV(w, pairs)
+}
+
+// renderDoc is the -json document of render (schema_version 1). Content is
+// set only with -full, exactly as the text mode prints it (secrets redacted).
+type renderDoc struct {
+	SchemaVersion int               `json:"schema_version"`
+	Targets       []renderTargetDoc `json:"targets"`
+}
+
+type renderTargetDoc struct {
+	Path        string   `json:"path"`
+	Owner       string   `json:"owner"`
+	Format      string   `json:"format"`
+	CheckOnly   bool     `json:"check_only"`
+	ManagedKeys []string `json:"managed_keys"`
+	Content     *string  `json:"content,omitempty"`
+}
+
+func buildRenderDoc(t apply.Target, full bool) (renderTargetDoc, error) {
+	doc := renderTargetDoc{Path: t.Path, Owner: t.Owner, Format: formatName(t.Format), CheckOnly: t.CheckOnly, ManagedKeys: managedKeys(t)}
+	if full {
+		body, err := renderBody(t)
+		if err != nil {
+			return doc, err
+		}
+		doc.Content = &body
+	}
+	return doc, nil
 }
 
 func formatName(f apply.Format) string {

@@ -1,0 +1,23 @@
+agents apply   dry run
+
+  Harness CLIs
+    i would install claude npm
+      npm install -g example-cli
+
+  Native files
+    ~ updated   /home/acme/.claude/settings.json   3 keys
+--- /home/acme/.claude/settings.json
++++ /home/acme/.claude/settings.json
+@@ -1,3 +1,4 @@
+ {
+-  "model": "old",
++  "model": "new",
++  "theme": "dark"
+ }
+    + created   /home/acme/.codex/config.toml   1 key
++++ /home/acme/.codex/config.toml
++model = 'x'
+    = unchanged /home/acme/.gemini/settings.json   2 keys
+    ✗ refused   /home/acme/.pi/AGENTS.md
+
+  2 changed · 1 unchanged · 1 refused
