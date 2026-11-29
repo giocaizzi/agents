@@ -1,0 +1,12 @@
+agents prompt list — instruction layers
+
+  Layers
+  NAME  FILE  EXISTS  BYTES  USED BY
+  core  <dir>/core.md  ✓  5  home/claude, home/codex, work/claude, work/codex
+  extra  <dir>/extra.md  ✓  2  —
+  home  <dir>/home.md  ✗  —  home/claude, home/codex
+  work  <dir>/work.md  ✓  5  work/claude, work/codex
+
+  Config
+  dir  "<dir>"  <cfg>
+  vars.who  "me"  <cfg>
