@@ -81,7 +81,7 @@ func helpTree() helpNode {
 		}},
 		{name: "usage", summary: "Show live provider account usage and refresh the cache", defaults: "Queries all discovered providers unless -provider is set.", env: "HOME, XDG_CONFIG_HOME: account discovery; XDG_CACHE_HOME: usage cache; provider credentials are discovered from native client stores and provider environment variables.", example: "agents usage -provider anthropic"},
 		{name: "doctor", summary: "Advise on models, accounts, and capacity from cached usage", defaults: "Reads configuration and the usage cache without refreshing provider usage.", env: configHelpEnv + " XDG_CACHE_HOME: usage cache.", example: "agents doctor -json"},
-		{name: commandVersion, summary: "Print version information", defaults: "Prints the build version, or dev when unavailable.", example: "agents version"},
+		{name: commandVersion, summary: "Print version information", defaults: "Prints the build version, or dev when unavailable; -json prints version, commit, Go version, OS and architecture.", example: "agents version"},
 		{name: helpCmd, summary: "Show help for a command path", arguments: "[command...]  Command and optional nested subcommand.", defaults: "Without arguments, shows root help.", example: "agents help mcp add"},
 	}}
 }
@@ -194,7 +194,7 @@ func (d Deps) explicitHelp(ctx context.Context, path []string) int {
 		d.printHelp(d.Stderr, local, nil)
 		return 2
 	}
-	if len(n.children) > 0 || name == "" || name == helpCmd || name == commandVersion {
+	if len(n.children) > 0 || name == "" || name == helpCmd {
 		d.printHelp(d.Stdout, name, nil)
 		return 0
 	}

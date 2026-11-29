@@ -2,14 +2,13 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
-	"text/tabwriter"
 
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/feature"
+	"github.com/giocaizzi/agents/internal/term"
 )
 
 // runFeatures prints the feature matrix: which config keys each harness
@@ -44,32 +43,27 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 			Harnesses []string          `json:"harnesses"`
 			Features  []feature.Feature `json:"features"`
 		}{ids, rows}
-		enc := json.NewEncoder(d.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(out); err != nil {
-			fmt.Fprintf(d.Stderr, "config features: %v\n", err)
-			return exitFindings
+		if err := writeJSON(d.Stdout, out); err != nil {
+			return d.fail("config features", err)
 		}
 		return exitOK
 	}
 
-	tw := tabwriter.NewWriter(d.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintf(tw, "KEY\t%s\n", strings.Join(ids, "\t"))
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	st.Heading(d.Stdout, "config features", "", "")
+	var table [][]string
 	for _, f := range rows {
 		if f.Scope == feature.ScopeInternal {
 			continue
 		}
-		cells := make([]string, len(ids))
-		for i, h := range ids {
-			cells[i] = featureSymbol(f.Cells, h)
+		cells := []string{st.M + f.Key + st.O}
+		for _, h := range ids {
+			cells = append(cells, featureCell(st, f.Cells, h))
 		}
-		fmt.Fprintf(tw, "%s\t%s\n", f.Key, strings.Join(cells, "\t"))
+		table = append(table, cells)
 	}
-	if err := tw.Flush(); err != nil {
-		fmt.Fprintf(d.Stderr, "config features: %v\n", err)
-		return exitFindings
-	}
-	fmt.Fprintln(d.Stdout, "\n✓ written   - no native setting   planned: the harness has one, agents does not write it yet")
+	st.Table(d.Stdout, append([]string{"KEY"}, ids...), table)
+	fmt.Fprintf(d.Stdout, "\n  %s✓ written   - no native setting   planned: the harness has one, agents does not write it yet%s\n", st.D, st.O)
 	return exitOK
 }
 
@@ -94,6 +88,20 @@ func featureRows(ids []string) []feature.Feature {
 		out = append(out, f)
 	}
 	return out
+}
+
+// featureCell is the coloured matrix cell of harness h.
+func featureCell(st term.Style, cells map[string]feature.Cell, h string) string {
+	switch sym := featureSymbol(cells, h); sym {
+	case "✓":
+		return st.G + sym + st.O
+	case "-":
+		return st.D + sym + st.O
+	case "":
+		return ""
+	default:
+		return st.Y + sym + st.O
+	}
 }
 
 func featureSymbol(cells map[string]feature.Cell, h string) string {

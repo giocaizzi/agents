@@ -1,0 +1,7 @@
+agents prompt matrix
+
+  PROFILE  HARNESS  LAYERS
+  home     claude   core, home
+  home     codex    core, home
+  work     claude   core, work
+  work     codex    core, work

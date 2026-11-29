@@ -12,6 +12,7 @@ import (
 	toml "github.com/pelletier/go-toml/v2"
 
 	"github.com/giocaizzi/agents/internal/config"
+	"github.com/giocaizzi/agents/internal/term"
 )
 
 // runConfig dispatches the config subcommands. Without a subcommand, it runs
@@ -67,6 +68,10 @@ func (d Deps) runConfigShow(args []string) int {
 	default:
 		var b []byte
 		b, err = toml.Marshal(r.Config)
+		if err == nil && d.tty(d.Stdout) {
+			d.renderConfigShow(r, string(b))
+			return exitOK
+		}
 		out = configHeader(r) + string(b)
 	}
 	if err != nil {
@@ -77,27 +82,46 @@ func (d Deps) runConfigShow(args []string) int {
 	return exitOK
 }
 
-// configHeader names the inputs of the resolved config as TOML comments.
-func configHeader(r *config.Resolved) string {
-	var b strings.Builder
-	files := "none"
+// renderConfigShow is the TTY screen of config show: a heading, the inputs of
+// the resolved config as a key-value block, then the TOML body coloured.
+func (d Deps) renderConfigShow(r *config.Resolved, body string) {
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	files, profile, harnesses, how := configInputs(r)
+	st.Heading(d.Stdout, "config show", "", "")
+	st.KV(d.Stdout, [][2]string{
+		{"files", st.M + sanitize(files) + st.O},
+		{"profile", st.M + sanitize(profile) + st.O},
+		{"harnesses (" + how + ")", st.M + sanitize(harnesses) + st.O},
+	})
+	fmt.Fprintln(d.Stdout)
+	st.HighlightTOML(d.Stdout, body)
+}
+
+// configInputs describes the inputs of the resolved config for display.
+func configInputs(r *config.Resolved) (files, profile, harnesses, how string) {
+	files = noneValue
 	if len(r.Files) > 0 {
 		files = strings.Join(r.Files, ", ")
 	}
-	profile := r.Profile
+	profile = r.Profile
 	if profile == "" {
-		profile = "none"
+		profile = noneValue
 	}
 	names := make([]string, 0, len(r.Harnesses))
 	for _, h := range r.Harnesses {
 		names = append(names, string(h))
 	}
-	how := "configured"
+	how = "configured"
 	if r.HarnessesDetected {
 		how = "detected"
 	}
-	fmt.Fprintf(&b, "# files: %s\n# profile: %s\n# harnesses (%s): %s\n\n", files, profile, how, strings.Join(names, ", "))
-	return b.String()
+	return files, profile, strings.Join(names, ", "), how
+}
+
+// configHeader names the inputs of the resolved config as TOML comments.
+func configHeader(r *config.Resolved) string {
+	files, profile, harnesses, how := configInputs(r)
+	return fmt.Sprintf("# files: %s\n# profile: %s\n# harnesses (%s): %s\n\n", files, profile, how, harnesses)
 }
 
 // originLines prints one "key = value  # origin" line per leaf, sorted by key.

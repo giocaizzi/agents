@@ -45,11 +45,8 @@ func TestAssertGolden(t *testing.T) {
 // testdata/screen_<command path with _>.golden.
 // screenRaw lists commands that are raw or interactive by design.
 var (
-	screenPending = map[string]string{
-		"check": "U6", "render": "U4", "apply": "U4",
-		"config": "U6", "config show": "U6", "config init": "U6", "config features": "U6",
-		"prompt show": "U6", "prompt matrix": "U6", "prompt check": "U6",
-		"mcp sync": "U4", "mcp add": "U4", "version": "U6",
+	screenPending = map[string]string{"render": "U4", "apply": "U4",
+		"mcp sync": "U4", "mcp add": "U4",
 	}
 	screenRaw = map[string]string{
 		"config schema": "raw JSON schema by design",

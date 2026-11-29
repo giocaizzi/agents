@@ -127,8 +127,17 @@ func (d Deps) runInit(_ context.Context, args []string) int {
 		fmt.Fprintf(d.Stderr, "%swrite %s: %v%s\n", st.R, target, err, st.O)
 		return exitFindings
 	}
-	fmt.Fprintf(d.Stdout, "%s✓%s Detected harnesses: %s%s%s\n", st.B, st.O, st.M, strings.Join(hs, ", "), st.O)
-	fmt.Fprintf(d.Stdout, "%s✓%s Wrote %s%s%s\n", st.B, st.O, st.M, target, st.O)
+	st.Heading(d.Stdout, "config init", "wrote the starter config", "")
+	harnesses := strings.Join(hs, ", ")
+	if harnesses == "" {
+		harnesses = "none detected"
+	}
+	st.KV(d.Stdout, [][2]string{
+		{"config", st.M + sanitize(target) + st.O},
+		{"harnesses", st.M + sanitize(harnesses) + st.O},
+		{"format", format},
+	})
+	fmt.Fprintf(d.Stdout, "\n  %snext: agents check%s\n", st.C, st.O)
 	return exitOK
 }
 

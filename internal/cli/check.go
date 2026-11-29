@@ -2,8 +2,8 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -56,7 +56,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 			return exitFindings
 		}
 	} else {
-		d.printFindings(findings)
+		renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, commandCheck, configSubtitle(r), "config ok", 0)
 	}
 	if finding.HasErrors(findings) {
 		return exitFindings
@@ -91,6 +91,58 @@ func sortFindings(fs []finding.Finding) {
 	})
 }
 
+// renderFindings writes the findings screen: the heading "agents <cmd> —
+// <subtitle>", then the findings grouped under Errors, Warnings and Notes
+// (where in mauve), then a dim summary; a clean run shows the clean message
+// (e.g. "config ok"). ok is
+// the count of clean items the summary reports. check, prompt check and
+// config edit share it.
+func renderFindings(w io.Writer, st term.Style, fs []finding.Finding, cmd, subtitle, clean string, ok int) {
+	st.Heading(w, cmd, subtitle, "")
+	if len(fs) == 0 {
+		st.Empty(w, clean)
+		return
+	}
+	groups := []struct {
+		title string
+		sev   finding.Severity
+		kind  term.Kind
+	}{
+		{"Errors", finding.Error, term.Err},
+		{"Warnings", finding.Warning, term.Warn},
+		{"Notes", finding.Info, term.Info},
+	}
+	var counts [3]int
+	first := true
+	for i, g := range groups {
+		var lines []string
+		for _, f := range fs {
+			if f.Severity != g.sev {
+				continue
+			}
+			line := "    " + st.Glyph(g.kind) + " "
+			if f.Where != "" {
+				line += st.M + sanitize(f.Where) + st.O + "  "
+			}
+			lines = append(lines, line+sanitize(f.Message))
+		}
+		counts[i] = len(lines)
+		if len(lines) == 0 {
+			continue
+		}
+		if !first {
+			fmt.Fprintln(w)
+		}
+		first = false
+		st.Section(w, g.title)
+		for _, l := range lines {
+			fmt.Fprintln(w, l)
+		}
+	}
+	fmt.Fprintln(w)
+	st.Summary(w, ok, counts[1], counts[0])
+}
+
 func (d Deps) printFindings(fs []finding.Finding) {
 	st := term.NewStyle(d.Stdout, d.Getenv)
 	if len(fs) == 0 {
@@ -120,7 +172,7 @@ func writeFindingsJSON(d Deps, fs []finding.Finding) error {
 		Findings []jsonFinding `json:"findings"`
 	}{Findings: []jsonFinding{}}
 	for _, f := range fs {
-		sev := "error"
+		sev := sevError
 		switch f.Severity {
 		case finding.Warning:
 			sev = "warning"
@@ -130,12 +182,7 @@ func writeFindingsJSON(d Deps, fs []finding.Finding) error {
 		}
 		out.Findings = append(out.Findings, jsonFinding{Where: f.Where, Message: f.Message, Severity: sev})
 	}
-	enc := json.NewEncoder(d.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
-		return fmt.Errorf("encode json: %w", err)
-	}
-	return nil
+	return writeJSON(d.Stdout, out)
 }
 
 func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding.Finding {
@@ -169,4 +216,12 @@ func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding
 		}
 	}
 	return out
+}
+
+// configSubtitle names the config files of r for a heading.
+func configSubtitle(r *config.Resolved) string {
+	if len(r.Files) == 0 {
+		return "no config file"
+	}
+	return strings.Join(r.Files, ", ")
 }
