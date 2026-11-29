@@ -4,6 +4,8 @@ USAGE
   agents models [command]
 
 COMMANDS
+  show         Show the models config, session models and OMP roles
+  list         Display model tiers (alias of bare models)
   tiers        Show which model each tier and agent gets per harness
   sync         Refresh model data and recompute tiers
 

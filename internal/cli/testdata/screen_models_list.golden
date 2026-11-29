@@ -1,0 +1,19 @@
+agents models — tier list   catalog 2026-01-01 · arena 2026-01-01
+
+  Lightweight (0)
+    none
+
+  Versatile (0)
+    none
+
+  Powerful (1)
+    MODEL            PROVIDER   ID                         $IN  $OUT  $CACHE  CTX  TEXT  CODE  AGENT  WEB  HARD  MATH  IF  MULTI
+    Claude Opus 5.5  anthropic  anthropic/claude-opus-5-5  $5   $25   ·       1M   ·     ·     ·      ·    ·     ·     ·   ·
+
+  Extra (0)
+    none
+
+  Untiered (0)
+    ✓ every tracked model has a tier
+
+  Rankings: LMArena leaderboard dataset
