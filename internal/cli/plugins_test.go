@@ -241,3 +241,120 @@ func TestPluginsPrune(t *testing.T) {
 		t.Errorf("newest cache removed: %v", err)
 	}
 }
+
+// screen replaces the temp root in out so a golden screen is machine independent.
+func (e pluginEnv) screen(out string) string {
+	return strings.ReplaceAll(out, e.root, "<root>")
+}
+
+// staleFixture has dev-tools behind on claude and foundations current.
+func staleFixture(t *testing.T) pluginEnv {
+	t.Helper()
+	e := newPluginEnv(t, pluginConfig)
+	writePluginVersion(t, e.checkout, "dev-tools", "1.1.0")
+	writePluginVersion(t, e.checkout, "foundations", "1.0.0")
+	mkdir(t, filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools", "1.0.0"))
+	return e
+}
+
+func TestScreenPlugins(t *testing.T) {
+	t.Parallel()
+	e := installedFixture(t)
+	code, out, errOut := e.run(t)
+	if code != 0 {
+		t.Fatalf("code = %d, stderr: %s", code, errOut)
+	}
+	assertGolden(t, "screen_plugins", e.screen(out))
+}
+
+func TestScreenPluginsList(t *testing.T) {
+	t.Parallel()
+	e := staleFixture(t)
+	code, out, errOut := e.run(t, "list")
+	if code != 0 {
+		t.Fatalf("code = %d, stderr: %s", code, errOut)
+	}
+	assertGolden(t, "screen_plugins_list", e.screen(out))
+}
+
+// pruneFixture has a superseded claude cache next to the current one.
+func pruneFixture(t *testing.T) (pluginEnv, string) {
+	t.Helper()
+	e := installedFixture(t)
+	cache := filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools")
+	for _, v := range []string{"1.0.0", "1.1.0"} {
+		mkdir(t, filepath.Join(cache, v))
+	}
+	return e, cache
+}
+
+func TestScreenPluginsPrune(t *testing.T) {
+	t.Parallel()
+	e, _ := pruneFixture(t)
+	code, out, errOut := e.run(t, "prune", "-n")
+	if code != 0 {
+		t.Fatalf("code = %d, stderr: %s", code, errOut)
+	}
+	assertGolden(t, "screen_plugins_prune", e.screen(out))
+}
+
+// decodePrune decodes the one JSON document on stdout.
+func decodePrune(t *testing.T, out string) pruneView {
+	t.Helper()
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("stdout is not one JSON document:\n%s", out)
+	}
+	var v pruneView
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestPluginsPruneJSON(t *testing.T) {
+	t.Parallel()
+	t.Run("dry run lists candidates and removes nothing", func(t *testing.T) {
+		t.Parallel()
+		e, cache := pruneFixture(t)
+		code, out, errOut := e.run(t, "prune", "-n", "-json")
+		if code != 0 || errOut != "" {
+			t.Fatalf("code = %d, stderr: %s", code, errOut)
+		}
+		v := decodePrune(t, out)
+		if !v.DryRun || len(v.Candidates) != 1 || v.Candidates[0].Path != filepath.Join(cache, "1.0.0") || v.Candidates[0].Harness != harnessClaude || v.Candidates[0].Reason == "" {
+			t.Errorf("view = %+v", v)
+		}
+		if !strings.Contains(out, `"removed": []`) || strings.Contains(out, "dry-run]") {
+			t.Errorf("want an empty removed list and no screen text:\n%s", out)
+		}
+		if _, err := os.Stat(filepath.Join(cache, "1.0.0")); err != nil {
+			t.Errorf("dry run removed the cache: %v", err)
+		}
+	})
+	t.Run("prune reports what it removed", func(t *testing.T) {
+		t.Parallel()
+		e, cache := pruneFixture(t)
+		code, out, _ := e.run(t, "prune", "-json")
+		v := decodePrune(t, out)
+		if code != 0 || v.DryRun || len(v.Removed) != 1 || v.Removed[0] != filepath.Join(cache, "1.0.0") {
+			t.Errorf("code = %d, view = %+v", code, v)
+		}
+	})
+	t.Run("nothing to prune prints empty lists", func(t *testing.T) {
+		t.Parallel()
+		e := installedFixture(t)
+		code, out, _ := e.run(t, "prune", "-json")
+		v := decodePrune(t, out)
+		if code != 0 || !strings.Contains(out, `"candidates": []`) || !strings.Contains(out, `"removed": []`) || len(v.Candidates) != 0 {
+			t.Errorf("code = %d, stdout:\n%s", code, out)
+		}
+	})
+	t.Run("config error leaves stdout empty", func(t *testing.T) {
+		t.Parallel()
+		e := newPluginEnv(t, "not = [valid")
+		code, out, errOut := e.run(t, "prune", "-json")
+		if code != exitFindings || out != "" || errOut == "" {
+			t.Errorf("code = %d, stdout = %q, stderr = %q", code, out, errOut)
+		}
+	})
+}

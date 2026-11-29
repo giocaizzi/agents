@@ -1,0 +1,7 @@
+agents plugins — harness plugin status and lifecycle
+
+  PLUGIN       UPSTREAM  ANTIGRAVITY  CLAUDE
+  dev-tools    1.53.0    ✓ 1.53.0     ✗ missing
+  foundations  1.0.0     ✗ missing    —
+
+! 2 plugin(s) stale or missing: run `agents plugins update`

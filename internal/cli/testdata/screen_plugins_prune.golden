@@ -1,0 +1,5 @@
+agents plugins prune — clean obsolete plugin caches
+
+  [dry-run] would remove <root>/home/.claude/plugins/cache/acme-harness/dev-tools/1.0.0 (claude, superseded by 1.1.0)
+
+  ! found 1 prune candidate(s) (dry-run, no changes made)
