@@ -29,6 +29,15 @@ func nonNil[T any](s []T) []T {
 	return s
 }
 
+// tty reports whether w is a terminal, through Deps.IsTTY when set. Raw-body
+// screens (render, prompt show, config show) decorate only when it is true.
+func (d Deps) tty(w io.Writer) bool {
+	if d.IsTTY != nil {
+		return d.IsTTY(w)
+	}
+	return term.IsTTY(w)
+}
+
 // fail reports a fatal error of command cmd as "✗ cmd: message" on stderr and
 // returns exit code 1. It writes nothing to stdout, so a failed -json run
 // leaves stdout empty.

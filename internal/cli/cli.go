@@ -30,6 +30,9 @@ type Deps struct {
 	// RunCommand runs an external command with the given streams (default
 	// os/exec).
 	RunCommand func(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error
+	// IsTTY reports whether a writer is a terminal (default term.IsTTY); it
+	// decides the TTY-only decoration of raw-body screens.
+	IsTTY func(io.Writer) bool
 }
 
 // Run dispatches subcommands with standard OS dependencies.

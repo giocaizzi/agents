@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -66,5 +67,16 @@ func TestFailASCIIOnDumbTerm(t *testing.T) {
 	d.fail("apply", errors.New("boom"))
 	if got, want := errb.String(), "x apply: boom\n"; got != want {
 		t.Errorf("stderr = %q, want %q", got, want)
+	}
+}
+
+func TestTTYOverride(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	if (Deps{}).tty(&buf) {
+		t.Error("tty(buffer) = true, want false")
+	}
+	if !(Deps{IsTTY: func(io.Writer) bool { return true }}).tty(&buf) {
+		t.Error("tty with IsTTY override = false, want true")
 	}
 }
