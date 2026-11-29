@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"flag"
 	"io"
 	"io/fs"
 	"os"
@@ -209,7 +210,7 @@ func TestHarnessStatusDetectedApplication(t *testing.T) {
 	if code := e.run("harness"); code != 0 {
 		t.Fatalf("exit=%d: %s", code, e.errOut)
 	}
-	for _, want := range []string{"claude detected missing", "vscode no app /Applications/Visual Studio Code.app"} {
+	for _, want := range []string{"claude       ✓ detected  missing", "vscode       –           app", "/Applications/Visual Studio Code.app"} {
 		if !strings.Contains(e.out.String(), want) {
 			t.Errorf("missing %q in %s", want, e.out)
 		}
@@ -226,16 +227,16 @@ func TestHarnessInstallAndRemove(t *testing.T) {
 		}
 	}
 	e.deps.Installer = fake
-	if code := e.run("harness", "install", "-method", "npm", "claude"); code != 0 || e.out.String() != "install claude npm 1.2.3\n" {
+	if code := e.run("harness", "install", "-method", "npm", "claude"); code != 0 || !strings.Contains(e.out.String(), "  ✓ install claude npm 1.2.3\n") {
 		t.Fatalf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
 	if !strings.Contains(e.errOut.String(), "installer stdout") || !strings.Contains(e.errOut.String(), "installer stderr") {
 		t.Errorf("installer output not routed to stderr: %s", e.errOut)
 	}
-	if code := e.run("harness", "install", "claude"); code != 0 || e.out.String() != "present claude agents\n" {
+	if code := e.run("harness", "install", "claude"); code != 0 || !strings.Contains(e.out.String(), "  ✓ present claude agents\n") {
 		t.Errorf("exit=%d out=%s", code, e.out)
 	}
-	if code := e.run("harness", "remove", "claude"); code != 0 || e.out.String() != "remove claude npm\n" {
+	if code := e.run("harness", "remove", "claude"); code != 0 || !strings.Contains(e.out.String(), "  ✓ remove claude npm\n") {
 		t.Errorf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
 	st, err := harnesscli.LoadState(installStatePath(e))
@@ -251,17 +252,17 @@ func TestHarnessMissingAndInvalidMethods(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"remove", "claude"}, 0, ""},
-		{[]string{"install", "-method", "none", "claude"}, 1, "error install claude\n"},
-		{[]string{"install", "-method", "winget", "claude"}, 1, "error install claude\n"},
-		{[]string{"install", "-n", "-method", "npm", "pi"}, 0, "install pi npm\n" + "npm install -g @earendil-works/pi-coding-agent --ignore-scripts\n"},
+		{[]string{"remove", "claude"}, 0, "0 done\n"},
+		{[]string{"install", "-method", "none", "claude"}, 1, "  ✗ error install claude\n"},
+		{[]string{"install", "-method", "winget", "claude"}, 1, "  ✗ error install claude\n"},
+		{[]string{"install", "-n", "-method", "npm", "pi"}, 0, "  [dry-run] install pi npm\n" + "      npm install -g @earendil-works/pi-coding-agent --ignore-scripts\n"},
 	} {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
 			t.Parallel()
 			e := newStdEnv(t, "")
 			fake := &fakeInstaller{missing: true}
 			e.deps.Installer = fake
-			if code := e.run(append([]string{"harness"}, tt.args...)...); code != tt.code || e.out.String() != tt.want {
+			if code := e.run(append([]string{"harness"}, tt.args...)...); code != tt.code || !strings.Contains(e.out.String(), tt.want) {
 				t.Errorf("exit=%d want=%d out=%s stderr=%s", code, tt.code, e.out, e.errOut)
 			}
 			if len(fake.mutations) != 0 {
@@ -308,7 +309,7 @@ func TestHarnessDriftForgetsRecordedInstallation(t *testing.T) {
 	if err := st.Save(); err != nil {
 		t.Fatal(err)
 	}
-	if code := e.run("harness", "remove", "codex"); code != 0 || e.out.String() != "drift remove codex\n" {
+	if code := e.run("harness", "remove", "codex"); code != 0 || !strings.Contains(e.out.String(), "  ! drift remove codex\n") {
 		t.Errorf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
 	if len(fake.mutations) > 0 {
@@ -320,7 +321,7 @@ func TestHarnessInstallerFailure(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
 	e.deps.Installer = &fakeInstaller{missing: true, runErr: errors.New("install failed")}
-	if code := e.run("harness", "install", "-method", "npm", "claude"); code != 1 || e.out.String() != "error install claude\n" || !strings.Contains(e.errOut.String(), "install failed") {
+	if code := e.run("harness", "install", "-method", "npm", "claude"); code != 1 || !strings.Contains(e.out.String(), "  ✗ error install claude\n") || !strings.Contains(e.errOut.String(), "install failed") {
 		t.Errorf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
 	}
 }
@@ -488,4 +489,84 @@ func containsInstallFinding(findings []map[string]string, where, severity, messa
 	return slices.ContainsFunc(findings, func(f map[string]string) bool {
 		return f["where"] == where && f["severity"] == severity && strings.Contains(f["message"], message)
 	})
+}
+
+func TestHarnessStatusScreens(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	e.deps.Installer = &fakeInstaller{missing: true, paths: map[string]string{"copilot": "/tools/copilot"}}
+	p := e.writeConfig(t, claudeConfig)
+	for _, name := range []string{"screen_harness", "screen_harness_status"} {
+		args := []string{"harness", "-file", p}
+		if name == "screen_harness_status" {
+			args = []string{"harness", "status", "-file", p}
+		}
+		if code := e.run(args...); code != 0 {
+			t.Fatalf("exit=%d: %s", code, e.errOut)
+		}
+		assertScreenGolden(t, name, e.out.String())
+	}
+}
+
+func TestHarnessStatusRecordedMethodOnlyWhenDifferent(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	e.deps.Installer = &fakeInstaller{missing: true}
+	p := e.writeConfig(t, claudeConfig)
+	if code := e.run("harness", "-file", p); code != 0 || strings.Contains(e.out.String(), "RECORDED_METHOD") {
+		t.Errorf("exit=%d, column shown without a record:\n%s%s", code, e.out, e.errOut)
+	}
+	e.deps.Installer = &fakeInstaller{missing: true, paths: map[string]string{"claude": "/tools/claude"}}
+	seedInstallState(t, e, config.Claude)
+	if code := e.run("harness", "-file", p); code != 0 || !strings.Contains(e.out.String(), "RECORDED_METHOD") {
+		t.Errorf("exit=%d, column hidden though the record differs:\n%s%s", code, e.out, e.errOut)
+	}
+}
+
+func TestHarnessStatusJSONEmptyListsAreArrays(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	e.deps.Installer = &fakeInstaller{missing: true}
+	if code := e.run("harness", "-json"); code != 0 || !json.Valid(e.out.Bytes()) || e.errOut.Len() != 0 {
+		t.Fatalf("exit=%d out=%s stderr=%s", code, e.out, e.errOut)
+	}
+}
+
+func TestHarnessActionScreens(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	e.deps.Installer = &fakeInstaller{missing: true, paths: map[string]string{}}
+	if code := e.run("harness", "install", "-n", "-method", "npm", "pi"); code != 0 {
+		t.Fatalf("install exit=%d: %s", code, e.errOut)
+	}
+	assertScreenGolden(t, "screen_harness_install", e.out.String())
+	e = newStdEnv(t, "")
+	e.deps.Installer = &fakeInstaller{}
+	seedInstallState(t, e, config.Codex)
+	if code := e.run("harness", "remove", "-n", "codex"); code != 0 {
+		t.Fatalf("remove exit=%d: %s", code, e.errOut)
+	}
+	assertScreenGolden(t, "screen_harness_remove", e.out.String())
+}
+
+// assertScreenGolden mirrors assertGolden of package cli, which this external
+// test package cannot call; it reads the shared -update flag by name.
+func assertScreenGolden(t *testing.T, name, got string) {
+	t.Helper()
+	if strings.ContainsRune(got, '\x1b') {
+		t.Fatalf("golden %s: output has an escape byte", name)
+	}
+	path := filepath.Join("testdata", name+".golden")
+	if f := flag.Lookup("update"); f != nil && f.Value.String() == "true" {
+		if err := os.WriteFile(path, []byte(got), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read golden (run with -update): %v", err)
+	}
+	if string(want) != got {
+		t.Errorf("output differs from %s\ngot:\n%s\nwant:\n%s", path, got, want)
+	}
 }
