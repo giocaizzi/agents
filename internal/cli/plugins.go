@@ -71,7 +71,7 @@ func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags,
 	forceLong := fs.Bool("force", false, "force mode")
 	jsonFlag := fs.Bool("json", false, "output JSON format")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		d.parseFailure(fs, err)
 		return pluginsCommonFlags{}, fmt.Errorf("parse %s flags: %w", name, err)
 	}

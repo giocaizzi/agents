@@ -35,7 +35,7 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 	only := fs.String("harness", "", "print only the targets of this harness")
 	full := fs.Bool("full", false, "print the managed content of each target, not only its keys")
 	asJSON := fs.Bool("json", false, "print the targets as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)

@@ -182,7 +182,7 @@ func (d Deps) runModelsList(name string, args []string) int {
 	fs := d.newFlags(name)
 	file := fs.String("file", "", "path to models.json")
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(&configFlags{})
@@ -276,7 +276,7 @@ func (d Deps) runModelsSync(ctx context.Context, args []string) int {
 	fs := d.newFlags("models sync")
 	file := fs.String("file", "", "path to models.json")
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	return d.syncModels(ctx, modelsOpts{file: *file, json: *asJSON}, defaultEndpoints(), time.Now)

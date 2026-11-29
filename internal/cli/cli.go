@@ -79,7 +79,7 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 	rest := args[1:]
 	if cmd == helpCmd {
 		fs := d.newFlags("help")
-		if err := fs.Parse(rest); err != nil {
+		if err := parseInterspersed(fs, rest); err != nil {
 			return d.parseFailure(fs, err)
 		}
 		return d.explicitHelp(ctx, fs.Args())
@@ -111,7 +111,7 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 	case commandVersion, "--version", "-v":
 		fs := d.newFlags(commandVersion)
 		asJSON := fs.Bool("json", false, "print JSON")
-		if err := fs.Parse(rest); err != nil {
+		if err := parseInterspersed(fs, rest); err != nil {
 			return d.parseFailure(fs, err)
 		}
 		return d.printVersion(*asJSON)

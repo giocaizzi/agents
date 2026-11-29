@@ -41,7 +41,7 @@ func (d Deps) runUsageWith(ctx context.Context, args []string, store provider.St
 	flags := d.newFlags(commandUsage)
 	only := flags.String("provider", "", "limit the output to one provider id")
 	asJSON := flags.Bool("json", false, "print the report as JSON")
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 

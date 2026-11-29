@@ -75,7 +75,7 @@ type promptView struct {
 // config and builds the instruction view. A nil view means the caller must
 // return the code.
 func (d Deps) loadPrompt(fs *flag.FlagSet, cf *configFlags, args []string, wantArgs int) (*promptView, int) {
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return nil, d.parseFailure(fs, err)
 	}
 	if fs.NArg() != wantArgs {

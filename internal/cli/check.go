@@ -21,7 +21,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	live := fs.Bool("live", false, "also report native files that differ from what apply would write")
 	asJSON := fs.Bool("json", false, "print JSON")
 	verbose := fs.Bool("v", false, "explain why a harness ignores a key (always on with -json)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)

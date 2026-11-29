@@ -42,7 +42,7 @@ func (d Deps) runDoctorBudget(args []string, now func() time.Time, budget time.D
 	dry := flags.Bool("n", false, "with -fix, show the diffs and write nothing")
 	yes := flags.Bool("yes", false, "with -fix, apply every single-candidate fix without asking")
 	cf := addConfigFlags(flags)
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 	if *yes && !*fix {

@@ -36,7 +36,6 @@ func showEnv(t *testing.T) pluginEnv {
 func (e pluginEnv) show(t *testing.T, args ...string) (code int, out, errOut string) {
 	t.Helper()
 	var stdout, stderr bytes.Buffer
-	// Flags come before the positional name.
 	argv := append([]string{"-file", e.cfg, "-harnesses", "antigravity,claude"}, args...)
 	code = e.deps(&stdout, &stderr).pluginsShow(t.Context(), argv, showRunner, func() time.Time { return clock })
 	return code, stdout.String(), stderr.String()

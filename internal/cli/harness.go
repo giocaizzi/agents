@@ -102,7 +102,7 @@ func (d Deps) runHarnessStatus(ctx context.Context, command string, args []strin
 	fs := d.newFlags(commandHarness + " " + command)
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() != 0 {
@@ -178,7 +178,7 @@ func (d Deps) runHarnessAction(ctx context.Context, command string, args []strin
 	if command == commandInstall {
 		fs.StringVar(&method, "method", "", "installation method override")
 	}
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() == 0 {

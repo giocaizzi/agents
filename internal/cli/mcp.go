@@ -61,7 +61,7 @@ func (d Deps) runMCPSync(_ context.Context, args []string) int {
 	accountFlag := fs.String("account", "", "hostname account identifier; defaults to MCP_CONNECTOR_ACCOUNT")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 1 {

@@ -17,7 +17,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	dry := fs.Bool("n", false, "dry run: print the diff and write nothing")
 	prune := fs.Bool(commandPrune, false, "remove agents-installed CLIs no longer selected")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)

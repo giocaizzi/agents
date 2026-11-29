@@ -49,7 +49,7 @@ func (d Deps) runConfigShow(args []string) int {
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
 	origin := fs.Bool("origin", false, "name the layer that set each key")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)
@@ -87,7 +87,7 @@ func (d Deps) runConfigEdit(ctx context.Context, args []string) int {
 	const cmd = commandConfig + " " + commandEdit
 	fs := d.newFlags(cmd)
 	cf := addConfigFlags(fs)
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if cf.file == stdinPath {
@@ -205,7 +205,7 @@ func lookup(m map[string]any, key string) (any, bool) {
 // runSchema prints the JSON Schema of the configuration.
 func (d Deps) runSchema(_ context.Context, args []string) int {
 	fs := d.newFlags(commandConfig + " " + commandSchema)
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	b, err := config.Schema()

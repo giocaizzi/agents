@@ -87,7 +87,7 @@ func (d Deps) runModelsConfig(_ context.Context, args []string) int {
 	fs := d.newFlags(cmd)
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 0 {

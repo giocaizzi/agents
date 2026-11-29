@@ -46,7 +46,7 @@ func (d Deps) runUsageListWith(args []string, store provider.Store, f usageFetch
 	flags := d.newFlags("usage list")
 	only := flags.String("provider", "", "limit the output to one provider id")
 	asJSON := flags.Bool("json", false, "print the accounts as JSON")
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 	if flags.NArg() > 0 {
@@ -132,7 +132,7 @@ func renderUsageList(w io.Writer, st term.Style, doc usageListDoc, now time.Time
 func (d Deps) runUsageShowWith(args []string, f usageFetcher) int {
 	flags := d.newFlags("usage show")
 	asJSON := flags.Bool("json", false, "print the report as JSON")
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 	if flags.NArg() > 1 {

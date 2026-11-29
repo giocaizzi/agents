@@ -84,7 +84,7 @@ func (d Deps) runInit(_ context.Context, args []string) int {
 	flags.Lookup("format").Usage = "starter file format: toml or yaml (.yaml or .yml paths imply yaml)"
 	force := flags.Bool("force", false, "overwrite an existing config file")
 	printOnly := flags.Bool("print", false, "write the starter file to stdout and touch nothing")
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 	st := term.NewStyle(d.Stdout, d.Getenv)

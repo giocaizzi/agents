@@ -317,7 +317,7 @@ func (d Deps) runMCPList(_ context.Context, args []string) int {
 	fs := d.newFlags("mcp list")
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print the servers as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 0 {
@@ -374,7 +374,7 @@ func (d Deps) runMCPShow(_ context.Context, args []string) int {
 	fs := d.newFlags("mcp show")
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 1 {

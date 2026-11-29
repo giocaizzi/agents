@@ -17,7 +17,7 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 	fs := d.newFlags(commandConfig + " " + commandFeatures)
 	harnesses := fs.String("harnesses", "", "comma-separated harnesses to show (default: all)")
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	ids := feature.HarnessIDs()

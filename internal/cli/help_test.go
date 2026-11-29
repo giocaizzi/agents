@@ -152,7 +152,6 @@ func TestHelpParserBoundaries(t *testing.T) {
 		{[]string{"render", "-file", "--help"}, 1},
 		{[]string{"render", "-file=--help"}, 1},
 		{[]string{"render", "--", "--help"}, 0},
-		{[]string{"render", "positional", "--help"}, 0},
 		{[]string{"models", "-file", "--help"}, 1},
 		{[]string{"plugins", "-file", "--help"}, 1},
 	} {
