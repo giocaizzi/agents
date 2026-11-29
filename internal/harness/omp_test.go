@@ -2,6 +2,7 @@ package harness
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -15,6 +16,7 @@ func TestRenderOMPSharedSettings(t *testing.T) {
 	c := &config.Config{}
 	c.Autonomy.ExecutionMode = config.ExecutionAuto
 	c.Autonomy.SubagentDepth = 3
+	c.Autonomy.AskTimeout = "60s"
 	c.Models.DefaultEffortLevel = "medium"
 	c.Models.ShowThinkingSummaries = true
 	c.Models.Default = "main"
@@ -61,6 +63,7 @@ func TestRenderOMPSharedSettings(t *testing.T) {
 		"modelRoles":           map[string]any{"default": "openai-codex/gpt-5.4"},
 		"defaultThinkingLevel": "high",
 		"hideThinkingBlock":    false,
+		"ask":                  map[string]any{"timeout": float64(60)},
 		"task": map[string]any{
 			"agentModelOverrides": map[string]any{"scout": "anthropic/claude-haiku-4-5:low"},
 			"maxRecursionDepth":   3,
@@ -138,5 +141,71 @@ func TestRenderOMPTypedPrecedence(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, tg.Managed); diff != "" {
 		t.Errorf("config.yml (-want +got):\n%s", diff)
+	}
+}
+
+func TestRenderOMPAskTimeout(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		timeout  string
+		settings map[string]any
+		wantAsk  any
+		wantErr  bool
+	}{
+		{
+			name:    "seconds",
+			timeout: "60s",
+			wantAsk: map[string]any{"timeout": float64(60)},
+		},
+		{
+			name:    "disabled",
+			timeout: "0",
+			wantAsk: map[string]any{"timeout": float64(0)},
+		},
+		{
+			name:    "fractional seconds",
+			timeout: "250ms",
+			wantAsk: map[string]any{"timeout": 0.25},
+		},
+		{name: "unmanaged"},
+		{
+			name:    "malformed",
+			timeout: "not-a-duration",
+			wantErr: true,
+		},
+		{
+			name:     "native override",
+			timeout:  "60s",
+			settings: map[string]any{"ask": map[string]any{"timeout": float64(0)}},
+			wantAsk:  map[string]any{"timeout": float64(0)},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			c := &config.Config{}
+			c.Autonomy.AskTimeout = tt.timeout
+			c.Harness.OMP.Settings = tt.settings
+			b := newTestBuilder(c)
+			err := renderOMP(c, b)
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "autonomy.ask_timeout:") {
+					t.Errorf("renderOMP() error = %v, want autonomy.ask_timeout error", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tg := targetAt(t, b, filepath.Join("/home/u", ".omp", "agent", "config.yml"))
+			managed, ok := tg.Managed.(map[string]any)
+			if !ok {
+				t.Fatalf("config.yml managed content = %T, want map[string]any", tg.Managed)
+			}
+			if diff := cmp.Diff(tt.wantAsk, managed["ask"]); diff != "" {
+				t.Errorf("ask (-want +got):\n%s", diff)
+			}
+		})
 	}
 }

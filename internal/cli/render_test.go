@@ -57,20 +57,21 @@ func TestRenderRedactsSensitiveValues(t *testing.T) {
 func TestRenderSummaryAndFull(t *testing.T) {
 	t.Parallel()
 	e := newStdEnv(t, "")
-	p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"omp\"]\n[autonomy]\nexecution_mode = \"auto\"\n")
+	p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"omp\"]\n[autonomy]\nexecution_mode = \"auto\"\nask_timeout = \"60s\"\n")
 
 	if code := e.run("render", "-file", p); code != 0 {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
 	got := e.out.String()
-	if !strings.Contains(got, "(omp, yaml)") || !strings.Contains(got, "keys: tools") || strings.Contains(got, "approvalMode") {
+	if !strings.Contains(got, "(omp, yaml)") || !strings.Contains(got, "keys: ask, tools") || strings.Contains(got, "approvalMode") {
 		t.Errorf("summary mode:\n%s", got)
 	}
 
 	if code := e.run("render", "-full", "-file", p); code != 0 {
 		t.Fatalf("full exit = %d, err = %s", code, e.errOut)
 	}
-	if !strings.Contains(e.out.String(), "approvalMode: write") {
+	if !strings.Contains(e.out.String(), "approvalMode: write") || !strings.Contains(e.out.String(), "ask:\n") ||
+		!strings.Contains(e.out.String(), "timeout: 60") {
 		t.Errorf("full mode lacks the YAML body:\n%s", e.out)
 	}
 }

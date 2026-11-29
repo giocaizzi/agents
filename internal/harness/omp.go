@@ -1,10 +1,12 @@
 package harness
 
 import (
+	"fmt"
 	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/giocaizzi/agents/internal/apply"
 	"github.com/giocaizzi/agents/internal/config"
@@ -77,6 +79,13 @@ func renderOMP(c *config.Config, b *builder) error {
 	if len(o.Extensions) > 0 {
 		settings["extensions"] = toAnySlice(slices.Compact(slices.Clone(o.Extensions)))
 		union = [][]string{{"extensions"}}
+	}
+	if c.Autonomy.AskTimeout != "" {
+		duration, err := time.ParseDuration(c.Autonomy.AskTimeout)
+		if err != nil {
+			return fmt.Errorf("autonomy.ask_timeout: %w", err)
+		}
+		settings["ask"] = map[string]any{"timeout": duration.Seconds()}
 	}
 	deepMerge(settings, b.expandSettings("harness.omp.settings", o.Settings))
 

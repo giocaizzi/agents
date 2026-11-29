@@ -56,6 +56,8 @@ Bare `agents config` is `config show`.
 
 Prints each target path with its owner and format and, on the next line, the top-level keys `agents` manages in it, without writing anything. `-full` prints the managed content of each target instead (secrets redacted). `-harness <name>` limits the output to one harness.
 
+For OMP, `autonomy.ask_timeout = "60s"` renders native `ask.timeout: 60`; fractional durations retain fractional seconds and `"0"` disables the timeout. An empty value leaves it unmanaged. A malformed duration fails rendering with an `autonomy.ask_timeout` error (exit 1), rather than silently ignoring it. Explicit native settings override a valid shared value; see the [configuration reference](config.md#autonomy) for details.
+
 ### `apply`
 
 Writes the native files of every selected harness.
