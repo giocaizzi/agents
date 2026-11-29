@@ -8,9 +8,11 @@ OPTIONS
     	dry-run mode
   -f	force mode
   -file string
-    	config file (default: $AGENTS_CONFIG, else the user config.toml); - reads stdin
+    	config file (.toml, .yaml or .yml) (default: $AGENTS_CONFIG, else the user config); - reads stdin
   -force
     	force mode
+  -format string
+    	config format for -file -: toml or yaml (default "toml")
   -harness string
     	target harness (antigravity, claude, codex, etc.)
   -harness-dir string
