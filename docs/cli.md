@@ -51,10 +51,15 @@ Bare `agents config` is `config show`.
 |---|---|
 | `config show [-json] [-origin]` | Print the resolved config as TOML (or JSON). `-origin` appends the layer that set each key (`default`, a file path, `os darwin`, `profile work`, `env AGENTS_PROFILE`, `flag -profile`, `auto-detect`) |
 | `config init [-format toml\|yaml] [-force] [-print] [-file path]` | Write a starter (mode `0600`) with the schema comment, schema version and detected harnesses, plus commented examples; it then prints the config path, harnesses and format and the next step, `agents check` (`-print` stays the raw starter). Default format is TOML (`config.toml`); `-format yaml` writes `config.yaml`, and a `.yaml`/`.yml` path in `-file` or `AGENTS_CONFIG` implies YAML. Existing files are kept unless `-force` is set; `-print` writes to stdout without touching disk |
+| `config edit [-file path]` | Open the active config file (`-file`, else `AGENTS_CONFIG`, else the one default file) in your [editor](#editor), then run the validation of `agents check` on it and show the findings under `agents config edit — <path>` (exit 1 on errors). Fails with a hint to run `config init` when no file exists, and with the usual error when two default files conflict. A file that does not load still opens; the load error is shown afterwards. An editor that exits non-zero fails with its error and skips validation. agents never rewrites the file; interactive only, no `-json` |
 | `config schema` | Print the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ |
 | `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`, coloured on a terminal, with a legend). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
 
 `config init -format yaml` rejects a named path without a `.yaml` or `.yml` extension, including a path from `AGENTS_CONFIG`, so the starter is loadable by its filename. `config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header when piped. On a terminal it prints a heading, a block of the files, profile and harnesses, and the TOML body with syntax colours (table headers, keys, strings, comments, numbers); `-json` and `-origin` are unchanged. There is no `-yaml` output flag or conversion command.
+
+#### Editor
+
+`config edit` runs `$VISUAL`, else `$EDITOR`, split on whitespace with the file path appended (for example `VISUAL="acme-edit --wait"`). With neither set it fails with a hint naming both. `prompt edit` uses `instructions.edit_command` first, then `$EDITOR` only; it never reads `$VISUAL`.
 
 ### `harness`
 
@@ -124,7 +129,7 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 
 | Command | Meaning |
 |---|---|
-| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$EDITOR` |
+| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$EDITOR` ([editor resolution](#editor)) |
 | `prompt show [-profile p] [-harness h]` | Print the composed text of one cell (default: the selected profile and the first selected harness). On a terminal a header block (profile, harness, layers, bytes) precedes the text; piped, only the raw text is printed |
 | `prompt matrix [-json]` | One row per profile and harness with its layer list (`PROFILE` is omitted when no profile is declared). `-json` prints `{"cells": [{"profile", "harness", "layers"}]}` |
 | `prompt check [-all] [-json]` | Render every cell and report problems on the `check` screen (errors, notes, summary), all on stdout. A missing layer file of another profile is "skipped (not on this machine)"; `-all` makes it an error. `-json` prints `{"cells": [{"profile", "harness", "status", "message"}]}` with status `ok`, `skipped` or `error` |

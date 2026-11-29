@@ -45,7 +45,7 @@ func (d Deps) runPrompt(ctx context.Context, args []string) int {
 	}
 	rest := args[1:]
 	switch args[0] {
-	case "edit":
+	case commandEdit:
 		return d.runPromptEdit(ctx, rest)
 	case commandShow:
 		return d.runPromptShow(rest)
@@ -132,17 +132,13 @@ func (d Deps) runPromptEdit(ctx context.Context, args []string) int {
 		for _, a := range tmpl {
 			argv = append(argv, rep.Replace(a))
 		}
-	} else if editor := strings.Fields(d.Getenv("EDITOR")); len(editor) > 0 {
-		argv = append(slices.Clone(editor), file)
+	} else if editor := editorArgv(d.Getenv("EDITOR"), file); len(editor) > 0 {
+		argv = editor
 	} else {
 		fmt.Fprintln(d.Stderr, "prompt edit: set instructions.edit_command or $EDITOR")
 		return exitFindings
 	}
-	run := d.RunCommand
-	if run == nil {
-		run = runCommand
-	}
-	if err := run(ctx, argv, d.Stdin, d.Stdout, d.Stderr); err != nil {
+	if err := d.launchEditor(ctx, argv); err != nil {
 		fmt.Fprintf(d.Stderr, "prompt edit: run %s: %v\n", argv[0], err)
 		return exitFindings
 	}
