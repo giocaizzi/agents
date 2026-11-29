@@ -44,7 +44,7 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 			return "(diff unavailable: the file could not be scanned)\n"
 		}
 	}
-	secrets := append(slices.Clone(t.Sensitive), rotatedSecrets(t, oldText)...)
+	secrets := append(t.wholeSecrets(), rotatedSecrets(t, oldText)...)
 	return unifiedDiff(t.Path, a, b, func(kind byte, line string) string {
 		line = redactWith(line, secrets, redactedMark)
 		if kind == '-' {

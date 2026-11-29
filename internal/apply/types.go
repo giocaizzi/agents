@@ -1,6 +1,9 @@
 package apply
 
-import "io/fs"
+import (
+	"io/fs"
+	"slices"
+)
 
 // Format is the on-disk syntax of a Target.
 type Format int
@@ -68,10 +71,27 @@ type Target struct {
 // is kept private (0600).
 func (t Target) holdsSecrets() bool { return len(t.Sensitive) > 0 || len(t.Literal) > 0 }
 
+// MinSubstringSecret is the shortest literal secret, in bytes, that is
+// redacted wherever it occurs in a text. A shorter one is redacted only at its
+// key position, so it cannot alter unrelated words.
+const MinSubstringSecret = 8
+
+// wholeSecrets returns the secrets of t redacted wherever they occur: the
+// expanded ones and the literal ones of at least MinSubstringSecret bytes.
+func (t Target) wholeSecrets() []string {
+	out := slices.Clone(t.Sensitive)
+	for _, v := range t.Literal {
+		if len(v) >= MinSubstringSecret {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
 // Redact replaces the secrets of t in text, the managed content of t in its
 // format, with «redacted».
 func (t Target) Redact(text string) string {
-	text = redact(text, t.Sensitive)
+	text = redact(text, t.wholeSecrets())
 	if t.Format == Text || len(t.Literal) == 0 {
 		return text
 	}
