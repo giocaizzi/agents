@@ -116,3 +116,16 @@ func TestInnerPackagesDoNotImportCLI(t *testing.T) {
 		}
 	}
 }
+
+// Pretty output goes through internal/term: no non-test file of internal/cli
+// may hand-build an ANSI escape.
+func TestCLIHasNoHandBuiltEscapes(t *testing.T) {
+	t.Parallel()
+	re := regexp.MustCompile(`\\x1[bB]|\\033|\\u001[bB]|\\e\[`)
+	hits := grepTracked(t, re, func(p string) bool {
+		return strings.HasPrefix(p, "internal/cli/") && strings.HasSuffix(p, ".go") && !strings.HasSuffix(p, "_test.go")
+	})
+	for _, hit := range hits {
+		t.Errorf("internal/cli must use the internal/term helpers, not a hand-built escape: %s", hit)
+	}
+}
