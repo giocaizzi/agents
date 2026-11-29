@@ -22,6 +22,7 @@ const (
 	subMarketplace = "marketplace"
 	verbUpdate     = "update"
 	verbInstall    = "install"
+	gitBin         = "git"
 )
 
 // cmdStep is one command to run.
@@ -107,21 +108,22 @@ func planHarness(mgr pluginmgmt.Manager, harness string, changes []pluginChange,
 			plan.skip = fmt.Sprintf("`%s` not found on PATH", bin)
 		} else {
 			plan.steps, plan.skip = harnessSteps(mgr, harness, bin, changes)
-			if harness == harnessPi && plan.skip == "" && len(plan.steps) == 0 {
-				plan.note = piNote(changes)
+			if harness == harnessPi && plan.skip == "" {
+				plan.skip, plan.note = piPlan(changes)
 			}
 		}
 	}
 	return plan
 }
 
-// piNote says how pi gets the changes: the checkout pull updates linked
-// plugins, and apply links the checkout when a plugin is missing.
-func piNote(changes []pluginChange) string {
+// piPlan says how pi gets the changes. pi runs the registry checkout it loads
+// as a package, so the checkout fast-forward updates every linked plugin; a
+// missing plugin means the package is not linked, which only apply does.
+func piPlan(changes []pluginChange) (skip, note string) {
 	if slices.ContainsFunc(changes, func(c pluginChange) bool { return c.from == "" }) {
-		return "linked by agents apply"
+		return "checkout not linked as a pi package (`agents apply` links it)", ""
 	}
-	return "by the checkout pull"
+	return "", "through the registry checkout"
 }
 
 // harnessSteps returns the commands for a supported harness, or why there are none.
@@ -219,7 +221,7 @@ func ompHasMarketplace(homeDir, ns string) bool {
 }
 
 // piSteps has no command: pi loads the registry checkout as a package, which
-// apply links into the pi settings, and the checkout pull updates it in place.
+// apply links into the pi settings, and update advances the checkout in place.
 func piSteps(mgr pluginmgmt.Manager) ([]cmdStep, string) {
 	if mgr.HarnessDir == "" {
 		return nil, "no checkout"
@@ -292,7 +294,7 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 		return 1
 	}
 
-	list := mgr.ListPlugins(ctx)
+	list, rev := mgr.Inspect(ctx)
 	if slices.ContainsFunc(list, func(p pluginmgmt.PluginInfo) bool { return p.UpstreamStale }) {
 		st.Warn(d.Stdout, "upstream unreachable: cannot tell which plugins are behind; nothing updated")
 		return 1
@@ -301,15 +303,20 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 	targets := setup.targets
 	d.printPluginMatrix(st, list, targets)
 
+	if slices.ContainsFunc(targets, func(h string) bool { return len(behindChanges(list, h)) > 0 }) {
+		if err := d.advanceCheckout(ctx, st, sync, rev); err != nil {
+			fmt.Fprintf(d.Stderr, "plugins update: %v\n", err)
+			return 1
+		}
+	}
+
 	lookPath := d.LookPath
 	if lookPath == nil {
 		lookPath = exec.LookPath
 	}
 	plans := planUpdates(mgr, list, targets, lookPath)
 	d.reportSkips(st, plans)
-	failed := d.applyPlans(ctx, st, plans, flags.dryRun, run)
-
-	d.pruneCaches(st, mgr, flags.dryRun)
+	failed := d.applyPlans(ctx, st, mgr, plans, flags.dryRun, run)
 
 	return d.printUpdateSummary(st, plans, failed, flags.dryRun)
 }
@@ -334,7 +341,7 @@ func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) 
 		if sc.registry == "" {
 			return nil
 		}
-		step := cmdStep{"git", []string{"clone", "https://github.com/" + sc.registry, sc.dir}}
+		step := cmdStep{gitBin, []string{"clone", "https://github.com/" + sc.registry, sc.dir}}
 		if sc.dryRun {
 			fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would run %s\n", st.D, st.O, step)
 			return nil
@@ -357,7 +364,7 @@ func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) 
 			return nil
 		}
 	}
-	step := cmdStep{"git", []string{"-C", sc.dir, "pull", "--ff-only"}}
+	step := cmdStep{gitBin, []string{"-C", sc.dir, "pull", "--ff-only"}}
 	if sc.dryRun {
 		fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would run %s\n", st.D, st.O, step)
 		return nil
@@ -367,6 +374,33 @@ func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) 
 		return nil
 	}
 	fmt.Fprintf(d.Stdout, "  %s✓%s registry checkout updated\n", st.G, st.O)
+	return sc.touchStamp()
+}
+
+// advanceCheckout fast-forwards the checkout to rev, the fetched remote tip the
+// plan was read from, when the checkout does not contain it yet: the pull
+// window may have skipped the pull, and the harnesses that install from the
+// checkout would otherwise reinstall the old revision. It reuses the fetched
+// commit and never fetches. Local commits that diverge from rev, or local
+// changes the fast-forward would overwrite, make it an error.
+func (d Deps) advanceCheckout(ctx context.Context, st term.Style, sc checkoutSync, rev string) error {
+	if rev == "" {
+		return nil
+	}
+	if _, err := sc.run(ctx, gitBin, "-C", sc.dir, "merge-base", "--is-ancestor", rev, "HEAD"); err == nil {
+		return nil
+	}
+	short := rev[:min(len(rev), 12)]
+	step := cmdStep{gitBin, []string{"-C", sc.dir, "merge", "--ff-only", "--quiet", rev}}
+	if sc.dryRun {
+		fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would fast-forward the registry checkout to %s\n", st.D, st.O, short)
+		return nil
+	}
+	if out, err := sc.run(ctx, step.name, step.args...); err != nil {
+		return fmt.Errorf("registry checkout %s cannot fast-forward to the fetched upstream %s (%s); commit, stash or drop the local changes there, then re-run",
+			sc.dir, short, failureDetail(string(out), err))
+	}
+	fmt.Fprintf(d.Stdout, "  %s✓%s registry checkout fast-forwarded to %s\n", st.G, st.O, short)
 	return sc.touchStamp()
 }
 
@@ -397,18 +431,19 @@ func (d Deps) reportSkips(st term.Style, plans []harnessPlan) {
 	}
 }
 
-// applyPlans prints or runs every plan that has steps and returns how many failed.
-func (d Deps) applyPlans(ctx context.Context, st term.Style, plans []harnessPlan, dryRun bool, run runner) int {
+// applyPlans prints or runs every plan that has steps, then checks what each
+// harness actually installed, and returns how many harnesses failed.
+func (d Deps) applyPlans(ctx context.Context, st term.Style, mgr pluginmgmt.Manager, plans []harnessPlan, dryRun bool, run runner) int {
 	failed := 0
 	for _, p := range plans {
 		if p.skip != "" {
 			continue
 		}
-		changes := joinChanges(p.changes)
-		if p.note != "" {
-			changes += " (" + p.note + ")"
-		}
 		if dryRun {
+			changes := joinChanges(p.changes)
+			if p.note != "" {
+				changes += " (" + p.note + ")"
+			}
 			fmt.Fprintf(d.Stdout, "  %s[dry-run]%s %s: would update %s\n", st.D, st.O, p.harness, changes)
 			for _, s := range p.steps {
 				fmt.Fprintf(d.Stdout, "%s      %s%s\n", st.D, s, st.O)
@@ -420,9 +455,51 @@ func (d Deps) applyPlans(ctx context.Context, st term.Style, plans []harnessPlan
 			fmt.Fprintf(d.Stdout, "  %s✗%s %s: %s failed: %s\n", st.R, st.O, p.harness, step, failureDetail(out, err))
 			continue
 		}
-		fmt.Fprintf(d.Stdout, "  %s✓%s %s: %s\n", st.G, st.O, p.harness, changes)
+		if !d.verifyPlan(st, mgr, p) {
+			failed++
+		}
 	}
 	return failed
+}
+
+// verifyPlan re-reads, from local state only, the installed version of every
+// change in p and reports the ones that reached their planned version. A
+// harness whose commands exited 0 without installing that version failed.
+func (d Deps) verifyPlan(st term.Style, mgr pluginmgmt.Manager, p harnessPlan) bool {
+	var done []pluginChange
+	var notDone []string
+	for _, c := range p.changes {
+		got := mgr.InstalledVersion(c.plugin, p.harness)
+		check := pluginmgmt.PluginInfo{
+			UpstreamVersion: c.to,
+			Enabled:         map[string]bool{p.harness: true},
+			Installed:       map[string]string{p.harness: got},
+		}
+		if !check.Behind(p.harness) {
+			done = append(done, pluginChange{plugin: c.plugin, from: c.from, to: got})
+			continue
+		}
+		want := c.to
+		if want == "" {
+			want = "an install"
+		}
+		if got == "" {
+			got = "missing"
+		}
+		notDone = append(notDone, fmt.Sprintf("%s is still %s, want %s", c.plugin, got, want))
+	}
+	if len(done) > 0 {
+		changes := joinChanges(done)
+		if p.note != "" && len(notDone) == 0 {
+			changes += " (" + p.note + ")"
+		}
+		fmt.Fprintf(d.Stdout, "  %s✓%s %s: %s\n", st.G, st.O, p.harness, changes)
+	}
+	if len(notDone) > 0 {
+		fmt.Fprintf(d.Stdout, "  %s✗%s %s: not at the planned version after the update: %s\n", st.R, st.O, p.harness, strings.Join(notDone, "; "))
+		return false
+	}
+	return true
 }
 
 func joinChanges(changes []pluginChange) string {

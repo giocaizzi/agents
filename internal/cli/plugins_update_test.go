@@ -18,19 +18,24 @@ import (
 
 var clock = time.Date(2030, 1, 2, 12, 0, 0, 0, time.UTC)
 
-// fakeRunner records argv and answers from fail; onRun may create files.
+// fakeRunner records argv and answers from fail; onRun may create files. The
+// command named by real (git in the checkout tests) runs for real.
 type fakeRunner struct {
 	mu    sync.Mutex
 	calls []string
 	fail  map[string]error // keyed by the first two argv words
 	onRun func(name string, args []string)
+	real  string
 }
 
-func (f *fakeRunner) run(_ context.Context, name string, args ...string) ([]byte, error) {
+func (f *fakeRunner) run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	line := strings.Join(append([]string{name}, args...), " ")
 	f.calls = append(f.calls, line)
+	if name == f.real {
+		return execRunner(ctx, name, args...)
+	}
 	if f.onRun != nil {
 		f.onRun(name, args)
 	}
@@ -40,6 +45,21 @@ func (f *fakeRunner) run(_ context.Context, name string, args ...string) ([]byte
 		}
 	}
 	return nil, nil
+}
+
+// installAgy plays `agy plugin install <dir>`: it copies the plugin manifest
+// from dir into the Antigravity plugin directory under home.
+func installAgy(t *testing.T, home, name string, args []string) {
+	t.Helper()
+	if name != "agy" || len(args) < 3 || args[0] != subPlugin || args[1] != verbInstall {
+		return
+	}
+	data, err := os.ReadFile(filepath.Join(args[2], "plugin.json"))
+	if err != nil {
+		t.Error(err)
+		return
+	}
+	writeFile(t, filepath.Join(home, ".gemini", "config", "plugins", filepath.Base(args[2]), "plugin.json"), string(data))
 }
 
 func (e pluginEnv) stamp() string {
@@ -233,9 +253,12 @@ func TestPluginsUpdateClonesThenActsOnBehindHarness(t *testing.T) {
 	t.Parallel()
 	e := newPluginEnv(t, pluginConfig)
 	f := &fakeRunner{onRun: func(name string, args []string) {
-		if name == "git" && args[0] == "clone" {
+		switch {
+		case name == "git" && args[0] == "clone":
 			writePluginVersion(t, e.checkout, "dev-tools", "1.1.0")
 			writePluginVersion(t, e.checkout, "foundations", "1.0.0")
+		case name == harnessClaude && args[1] == verbUpdate:
+			mkdir(t, filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools", "1.1.0"))
 		}
 	}}
 	if err := os.MkdirAll(filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools", "1.0.0"), 0o700); err != nil {
@@ -305,7 +328,7 @@ func TestPluginsUpdateHarnessDirFeedsInstaller(t *testing.T) {
 	dev := filepath.Join(e.root, "dev-checkout")
 	writePluginVersion(t, dev, "dev-tools", "1.1.0")
 	writeFile(t, filepath.Join(dev, "scripts", "install.mjs"), "")
-	f := &fakeRunner{}
+	f := &fakeRunner{onRun: func(name string, args []string) { installAgy(t, e.home, name, args) }}
 	code, out := e.updateRun(t, f, "-harness-dir", dev, "-harness", "antigravity")
 	if code != 0 {
 		t.Fatalf("code = %d, output:\n%s", code, out)

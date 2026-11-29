@@ -166,10 +166,10 @@ func TestPlanUpdates(t *testing.T) {
 			wantSkip: "no installer in the checkout",
 		},
 		{
-			name: "pi missing is linked by apply, not by a command", mgr: mgr, list: []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"pi": ""})},
+			name: "pi missing is linked by apply, not by update", mgr: mgr, list: []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"pi": ""})},
 			harness: "pi", lookPath: fakeLookPath(),
 			wantChg:  []string{"dev-tools missing → 1.56.0"},
-			wantNote: "linked by agents apply",
+			wantSkip: "checkout not linked as a pi package (`agents apply` links it)",
 		},
 		{
 			name: "pi without checkout", mgr: pluginmgmt.Manager{Namespace: "ns"}, list: []pluginmgmt.PluginInfo{planInfo("dev-tools", "1.56.0", map[string]string{"pi": ""})},
@@ -185,17 +185,17 @@ func TestPlanUpdates(t *testing.T) {
 			},
 			harness: "pi", lookPath: fakeLookPath(),
 			wantChg:  []string{"dev-tools 1.55.0 → 1.56.0", "guard 1.3.0 → 1.4.0"},
-			wantNote: "by the checkout pull",
+			wantNote: "through the registry checkout",
 		},
 		{
-			name: "pi missing and stale needs no command", mgr: mgr,
+			name: "pi missing and stale is left to apply", mgr: mgr,
 			list: []pluginmgmt.PluginInfo{
 				planInfo("dev-tools", "1.56.0", map[string]string{"pi": "1.55.0"}),
 				planInfo("guard", "1.4.0", map[string]string{"pi": ""}),
 			},
 			harness: "pi", lookPath: fakeLookPath(),
 			wantChg:  []string{"dev-tools 1.55.0 → 1.56.0", "guard missing → 1.4.0"},
-			wantNote: "linked by agents apply",
+			wantSkip: "checkout not linked as a pi package (`agents apply` links it)",
 		},
 		{
 			name: "opencode outdated runs installer", mgr: mgr,
