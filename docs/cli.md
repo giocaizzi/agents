@@ -48,7 +48,7 @@ Every command prints one of two forms: a pretty screen for people, or, where the
 - Keys are `snake_case`, indented two spaces, with a trailing newline. Empty lists are `[]`, never `null`.
 - Timestamps are RFC 3339 in UTC; durations are integer seconds; percentages are numbers from 0 to 100.
 - `usage`, `render`, `apply` and `mcp sync` carry an integer `schema_version`, because their payloads are persisted or parsed by other tools.
-- The document carries exactly what text mode prints, nothing more. Values that can hold a secret (MCP `env` and `headers`, OAuth values, `${VAR}` expansions) are redacted as `«redacted»` in both forms. `config show` is the exception: in every form (TOML, `-origin`, `-json`) it is the raw view of your config and prints literal values unredacted, as it always has.
+- The document carries exactly what text mode prints, nothing more. Values that can hold a secret (MCP `env` and `headers`, OAuth values, `${VAR}` expansions) are redacted in both forms. Three marks stand in for a value and never reveal it: `«redacted»` (a secret that is unchanged, or the old side of one that changed), `«redacted, changed»` (the new side of a secret whose value changed, so a rotation shows the key in a diff) and `«removed»` (the old value of a key dropped from the config). `config show` is the exception: in every form (TOML, `-origin`, `-json`) it is the raw view of your config and prints literal values unredacted, as it always has.
 - Before 1.0, fields are only added, never renamed or removed, as a convention rather than a promise; a breaking change is named in the release notes. Why one convention: [design.md](design.md#one-json-convention).
 
 ## Commands

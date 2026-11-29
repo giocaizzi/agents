@@ -13,6 +13,9 @@ import (
 const (
 	diffContext = 3
 	removedMark = "«removed»"
+	// changedMark stands in for the new value of a secret whose value changed;
+	// the old side shows «redacted».
+	changedMark = "«redacted, changed»"
 )
 
 type diffOp struct {
@@ -59,10 +62,13 @@ func diffMasks(t Target, managed [][]string, oldText, newText string, retired []
 		return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
 	}
 	secret := t.secretPaths(oldText, newText)
+	changed := changedSecretPaths(t, oldText, newText)
 	maskNew = func(path []string) string {
 		switch {
 		case !isManaged(path):
 			return unmanagedMark
+		case changed[pathKey(path)]:
+			return changedMark
 		case secret[pathKey(path)]:
 			return redactedMark
 		}
@@ -70,6 +76,9 @@ func diffMasks(t Target, managed [][]string, oldText, newText string, retired []
 	}
 	gone := retiredSecretPaths(t, oldText, retired)
 	maskOld = func(path []string) string {
+		if changed[pathKey(path)] {
+			return redactedMark
+		}
 		if mk := maskNew(path); mk != "" {
 			return mk
 		}
@@ -79,6 +88,35 @@ func diffMasks(t Target, managed [][]string, oldText, newText string, retired []
 		return ""
 	}
 	return maskOld, maskNew
+}
+
+// changedSecretPaths returns the key paths, joined by pathKey, of the secret
+// values held by both texts with a different value: literals and secrets that
+// expand from the environment. The old side of a diff shows them as
+// «redacted» and the new side as «redacted, changed», so a rotation is
+// visible without a value.
+func changedSecretPaths(t Target, oldText, newText string) map[string]bool {
+	out := map[string]bool{}
+	if t.Format == Text {
+		return out
+	}
+	oldDoc, errO := parseLive(t.Format, oldText)
+	newDoc, errN := parseLive(t.Format, newText)
+	if errO != nil || errN != nil {
+		return out
+	}
+	rotated := rotatedSecrets(t, oldText)
+	walkSecrets(newDoc, nil, func(path []string, v string) {
+		old, ok := getPath(oldDoc, path).(string)
+		if !ok || old == v {
+			return
+		}
+		expands := slices.ContainsFunc(t.Sensitive, func(s string) bool { return s != "" && strings.Contains(v, s) })
+		if expands || slices.Contains(t.Literal, v) || slices.Contains(t.Literal, old) || slices.Contains(rotated, old) {
+			out[pathKey(path)] = true
+		}
+	})
+	return out
 }
 
 // retiredSecretPaths returns the key paths, joined by pathKey and with every
