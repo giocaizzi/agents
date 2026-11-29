@@ -31,34 +31,17 @@ type hunk struct {
 // as «redacted». It never falls back to the raw texts.
 func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 	a, b := oldText, newText
+	retired := retiredValues(t, managed, oldText, newText)
 	if t.Format != Text {
-		isManaged := func(path []string) bool {
-			for _, m := range managed {
-				if hasPrefixPath(path, m) {
-					return true
-				}
-			}
-			return false
-		}
-		secret := t.secretPaths(oldText, newText)
-		mask := func(path []string) string {
-			switch {
-			case !isManaged(path):
-				return unmanagedMark
-			case secret[pathKey(path)]:
-				return redactedMark
-			}
-			return ""
-		}
+		maskOld, maskNew := diffMasks(t, managed, oldText, newText, retired)
 		var errA, errB error
-		a, errA = maskText(t.Format, oldText, mask)
-		b, errB = maskText(t.Format, newText, mask)
+		a, errA = maskText(t.Format, oldText, maskOld)
+		b, errB = maskText(t.Format, newText, maskNew)
 		if errA != nil || errB != nil {
 			return "(diff unavailable: the file could not be scanned)\n"
 		}
 	}
 	secrets := append(slices.Clone(t.Sensitive), rotatedSecrets(t, oldText)...)
-	retired := retiredValues(t, managed, oldText, newText)
 	return unifiedDiff(t.Path, a, b, func(kind byte, line string) string {
 		line = redactWith(line, secrets, redactedMark)
 		if kind == '-' {
@@ -66,6 +49,55 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 		}
 		return line
 	})
+}
+
+// diffMasks returns the key-position masks of the old and the new text. The
+// old one also marks, by path, the secrets that retired: their quoting in the
+// file does not matter.
+func diffMasks(t Target, managed [][]string, oldText, newText string, retired []string) (maskOld, maskNew func([]string) string) {
+	isManaged := func(path []string) bool {
+		return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
+	}
+	secret := t.secretPaths(oldText, newText)
+	maskNew = func(path []string) string {
+		switch {
+		case !isManaged(path):
+			return unmanagedMark
+		case secret[pathKey(path)]:
+			return redactedMark
+		}
+		return ""
+	}
+	gone := retiredSecretPaths(t, oldText, retired)
+	maskOld = func(path []string) string {
+		if mk := maskNew(path); mk != "" {
+			return mk
+		}
+		if gone[pathKey(path)] {
+			return removedMark
+		}
+		return ""
+	}
+	return maskOld, maskNew
+}
+
+// retiredSecretPaths returns the key paths, joined by pathKey and with every
+// proper prefix, of the values of oldText at a secret position that are in
+// retired. Masking them by path covers every quoting the file format has.
+func retiredSecretPaths(t Target, oldText string, retired []string) map[string]bool {
+	out := map[string]bool{}
+	doc, err := parseLive(t.Format, oldText)
+	if err != nil {
+		return out
+	}
+	walkSecrets(doc, nil, func(path []string, v string) {
+		if slices.Contains(retired, v) {
+			for n := 1; n <= len(path); n++ {
+				out[pathKey(path[:n])] = true
+			}
+		}
+	})
+	return out
 }
 
 // rotatedSecrets returns the live values, in oldText, of the managed string

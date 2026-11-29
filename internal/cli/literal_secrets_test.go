@@ -231,22 +231,16 @@ command = "keep-server"
 	const gone = `[mcp.servers.gone]
 url = "https://gone.example.com/mcp"
 headers = { Authorization = "Bearer ` + litHeader + `" }
+oauth = { client_id = "` + litClient + `", callback_port = 8765 }
 [mcp.servers.gone2]
 command = "gone-server"
 env = { TOKEN = "` + litEnv + `" }
 `
-	for _, tc := range []struct{ harness, xfail string }{
-		{"claude", ""},
-		{"opencode", ""},
-		{"codex", "xfail: maskWhole matches only double-quoted TOML strings; codex config.toml holds 'literal' strings"},
-	} {
-		t.Run(tc.harness, func(t *testing.T) {
+	for _, harness := range []string{"claude", "opencode", "codex", "omp"} {
+		t.Run(harness, func(t *testing.T) {
 			t.Parallel()
-			if tc.xfail != "" {
-				t.Skip(tc.xfail)
-			}
 			e := newStdEnv(t, "")
-			base := "schema_version = 1\nharnesses = [\"" + tc.harness + "\"]\n" + servers
+			base := "schema_version = 1\nharnesses = [\"" + harness + "\"]\n" + servers
 			if code := e.run("apply", "-file", e.writeConfig(t, base+gone)); code != 0 {
 				t.Fatalf("apply exit = %d, stderr = %s", code, e.errOut)
 			}
@@ -258,7 +252,36 @@ env = { TOKEN = "` + litEnv + `" }
 				if !strings.Contains(e.out.String(), "removed") {
 					t.Errorf("%v: no removed mark:\n%s", args, e.out)
 				}
-				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), litHeader, litEnv)
+				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), litHeader, litEnv, litClient)
+			}
+		})
+	}
+}
+
+// A workspace server removed from mcp.workspaces prints its old values as
+// «removed» in the workspace's native files, TOML literal strings included.
+func TestLiteralSecretsRemovedWorkspaceServerRedacted(t *testing.T) {
+	t.Parallel()
+	for _, harness := range []string{"claude", "codex", "omp"} {
+		t.Run(harness, func(t *testing.T) {
+			t.Parallel()
+			e := newStdEnv(t, "")
+			ws := filepath.Join(e.home, "ops")
+			base := "schema_version = 1\nharnesses = [\"" + harness + "\"]\n[mcp.workspaces.ops]\npath = \"" + filepath.ToSlash(ws) + "\"\n" +
+				"[mcp.workspaces.ops.servers.keep]\ncommand = \"keep-server\"\n"
+			gone := "[mcp.workspaces.ops.servers.gone]\ncommand = \"gone-server\"\nenv = { TOKEN = \"" + litWsEnv + "\" }\n" +
+				"[mcp.workspaces.ops.servers.gone2]\nurl = \"https://gone.example.com/mcp\"\nheaders = { Authorization = \"Bearer " + litHeader + "\" }\n" +
+				"oauth = { client_id = \"" + litClient + "\" }\n"
+			if code := e.run("apply", "-file", e.writeConfig(t, base+gone)); code != 0 {
+				t.Fatalf("apply exit = %d, stderr = %s", code, e.errOut)
+			}
+			cfg := e.writeConfig(t, base)
+			for _, args := range [][]string{{"apply", "-n"}, {"apply", "-n", "-json"}} {
+				e.out.Reset()
+				if code := e.run(append(args, "-file", cfg)...); code != 0 {
+					t.Fatalf("%v exit = %d, stderr = %s", args, code, e.errOut)
+				}
+				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), litWsEnv, litHeader, litClient)
 			}
 		})
 	}
