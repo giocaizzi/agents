@@ -68,6 +68,8 @@ Bare `agents harness` is `harness status`.
 | Command | Meaning |
 |---|---|
 | `harness status [-json]` | One row per harness: selection (`yes`, `no` or `detected`), source (`agents`, `user`, `app` or `missing`), path, version, configured/default method and recorded method. Config selection flags apply |
+| `harness list [-json]` | Alias of `harness status` (same function, flags and `-json` document) |
+| `harness show [-json] [harness]` | Without a name, the resolved `harness` and `install` config sections with their origin. With a name (any known harness; an unknown one is a usage error, exit 2): `Config` (`harness.<name>`, `install.method.<name>` and the install keys that are not per harness), `CLI` (the status row as key/value lines) and `Native files` (path, format and managed key count of each file `render` would write for it, no content). `-json` prints `{"harness","config","cli","targets":[{"path","format","managed_keys"}]}` for a name, `{"harnesses":[...]}` (one such object per selected harness) without. Flags come before the name |
 | `harness install [-n] [-method m] <harness>...` | Install named CLIs regardless of selection or `install.enabled`. `-method` overrides the configured method for this run; `-n` previews without installing or writing state |
 | `harness remove [-n] <harness>...` | Remove only CLIs agents installed and still owns; `-n` previews without removing or writing state |
 

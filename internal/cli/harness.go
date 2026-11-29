@@ -29,7 +29,7 @@ func (d Deps) runHarness(ctx context.Context, args []string) int {
 		case helpCmd, helpFlag, "-h":
 			d.printHelp(d.Stdout, commandHarness, nil)
 			return exitOK
-		case commandStatus, commandInstall, commandRemove:
+		case commandStatus, commandList, commandShow, commandInstall, commandRemove:
 			command, args = args[0], args[1:]
 		default:
 			if !strings.HasPrefix(args[0], "-") {
@@ -39,14 +39,20 @@ func (d Deps) runHarness(ctx context.Context, args []string) int {
 			}
 		}
 	}
-	if command == commandStatus {
-		return d.runHarnessStatus(ctx, args)
+	switch command {
+	case commandStatus, commandList:
+		return d.runHarnessStatus(ctx, command, args)
+	case commandShow:
+		return d.runHarnessShow(ctx, args)
 	}
 	return d.runHarnessAction(ctx, command, args)
 }
 
 // selectedDetected marks a harness chosen by auto-detection.
 const selectedDetected = "detected"
+
+// selectedYes marks a harness chosen by the config or a flag.
+const selectedYes = "yes"
 
 type harnessStatusRow struct {
 	Name           config.Harness `json:"name"`
@@ -59,32 +65,17 @@ type harnessStatusRow struct {
 	RecordedMethod string         `json:"recorded_method"`
 }
 
-func (d Deps) runHarnessStatus(ctx context.Context, args []string) int {
-	fs := d.newFlags(commandHarness + " " + commandStatus)
-	cf := addConfigFlags(fs)
-	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
-		return d.parseFailure(fs, err)
-	}
-	if fs.NArg() != 0 {
-		fmt.Fprintln(d.Stderr, "harness status takes no arguments")
-		return exitUsage
-	}
-	r, err := d.loadConfig(cf)
-	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
-	}
+// harnessRows probes every harness and returns its status row, in canonical order.
+func (d Deps) harnessRows(ctx context.Context, r *config.Resolved) ([]harnessStatusRow, error) {
 	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return nil, err
 	}
 	rows := make([]harnessStatusRow, 0, len(config.All()))
 	for _, s := range harnesscli.Probe(ctx, d.Installer, d.installInputs(r), st) {
 		selected := "no"
 		if slices.Contains(r.Harnesses, s.Harness) {
-			selected = "yes"
+			selected = selectedYes
 			if r.HarnessesDetected {
 				selected = selectedDetected
 			}
@@ -94,11 +85,36 @@ func (d Deps) runHarnessStatus(ctx context.Context, args []string) int {
 			Source: s.Source, Path: s.Path, Version: s.Version, Method: s.Configured, RecordedMethod: s.Recorded,
 		})
 	}
+	return rows, nil
+}
+
+// runHarnessStatus runs harness status; harness list is the same command.
+func (d Deps) runHarnessStatus(ctx context.Context, command string, args []string) int {
+	fs := d.newFlags(commandHarness + " " + command)
+	cf := addConfigFlags(fs)
+	asJSON := fs.Bool("json", false, "print JSON")
+	if err := fs.Parse(args); err != nil {
+		return d.parseFailure(fs, err)
+	}
+	if fs.NArg() != 0 {
+		fmt.Fprintf(d.Stderr, "harness %s takes no arguments\n", command)
+		return exitUsage
+	}
+	r, err := d.loadConfig(cf)
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
+	rows, err := d.harnessRows(ctx, r)
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
 	if *asJSON {
 		if err := writeJSON(d.Stdout, struct {
 			Harnesses []harnessStatusRow `json:"harnesses"`
 		}{nonNil(rows)}); err != nil {
-			fmt.Fprintf(d.Stderr, "harness status: %v\n", err)
+			fmt.Fprintf(d.Stderr, "harness %s: %v\n", command, err)
 			return exitFindings
 		}
 		return exitOK
