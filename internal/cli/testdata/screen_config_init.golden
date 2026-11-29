@@ -1,0 +1,7 @@
+agents config init — wrote the starter config
+
+  config     <tmp>/config.toml
+  harnesses  none detected
+  format     toml
+
+  next: agents check

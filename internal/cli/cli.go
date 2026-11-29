@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/giocaizzi/agents/internal/harnesscli"
 	"github.com/giocaizzi/agents/internal/term"
@@ -110,15 +111,11 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		return d.runPlugins(ctx, rest)
 	case commandVersion, "--version", "-v":
 		fs := d.newFlags(commandVersion)
+		asJSON := fs.Bool("json", false, "print JSON")
 		if err := fs.Parse(rest); err != nil {
 			return d.parseFailure(fs, err)
 		}
-		v := d.Version
-		if v == "" {
-			v = "dev"
-		}
-		fmt.Fprintf(d.Stdout, "agents %s\n", v)
-		return 0
+		return d.printVersion(*asJSON)
 	case helpFlag, "-h":
 		d.printHelp(d.Stdout, "", nil)
 		return 0
@@ -134,4 +131,35 @@ func newFlags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return fs
+}
+
+// printVersion prints "agents <version>", or with asJSON the version, the VCS
+// commit (empty when unknown), the Go version and the platform.
+func (d Deps) printVersion(asJSON bool) int {
+	v := d.Version
+	if v == "" {
+		v = "dev"
+	}
+	if !asJSON {
+		fmt.Fprintf(d.Stdout, "agents %s\n", v)
+		return exitOK
+	}
+	out := struct {
+		Version string `json:"version"`
+		Commit  string `json:"commit"`
+		Go      string `json:"go"`
+		OS      string `json:"os"`
+		Arch    string `json:"arch"`
+	}{Version: v, Go: runtime.Version(), OS: d.GOOS, Arch: runtime.GOARCH}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				out.Commit = s.Value
+			}
+		}
+	}
+	if err := writeJSON(d.Stdout, out); err != nil {
+		return d.fail(commandVersion, err)
+	}
+	return exitOK
 }

@@ -11,15 +11,22 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/giocaizzi/agents/internal/config"
+	"github.com/giocaizzi/agents/internal/finding"
 	"github.com/giocaizzi/agents/internal/harness"
 	"github.com/giocaizzi/agents/internal/instructions"
 	"github.com/giocaizzi/agents/internal/term"
 )
 
 const skippedNote = "skipped (not on this machine)"
+
+const (
+	sevError  = "error"
+	noneValue = "none"
+)
 
 // runCommand runs argv with the given streams (the default Deps.RunCommand).
 func runCommand(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -163,25 +170,82 @@ func (d Deps) runPromptShow(args []string) int {
 		fmt.Fprintf(d.Stderr, "prompt show: %v\n", err)
 		return exitFindings
 	}
+	if d.tty(d.Stdout) {
+		st := term.NewStyle(d.Stdout, d.Getenv)
+		st.Heading(d.Stdout, "prompt show", "", "")
+		profile := v.r.Profile
+		if profile == "" {
+			profile = noneValue
+		}
+		st.KV(d.Stdout, [][2]string{
+			{"profile", st.M + sanitize(profile) + st.O},
+			{"harness", st.M + sanitize(h) + st.O},
+			{"layers", sanitize(strings.Join(v.spec.Compose(v.r.Profile, h), ", "))},
+			{"bytes", strconv.Itoa(len(text))},
+		})
+		fmt.Fprintln(d.Stdout)
+	}
 	fmt.Fprint(d.Stdout, text)
 	return exitOK
+}
+
+// promptCell is one profile x harness cell of the matrix as -json reports it.
+type promptCell struct {
+	Profile string `json:"profile"`
+	Harness string `json:"harness"`
+	Status  string `json:"status,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// matrixCell is one cell of prompt matrix -json.
+type matrixCell struct {
+	Profile string   `json:"profile"`
+	Harness string   `json:"harness"`
+	Layers  []string `json:"layers"`
 }
 
 func (d Deps) runPromptMatrix(args []string) int {
 	fs := d.newFlags("prompt matrix")
 	cf := addConfigFlags(fs)
+	asJSON := fs.Bool("json", false, "print JSON")
 	v, code := d.loadPrompt(fs, cf, args, 0)
 	if v == nil {
 		return code
 	}
 	rows := v.spec.Matrix(v.profiles, v.hosts)
-	var pw, hw int
-	for _, row := range rows {
-		pw, hw = max(pw, len(row.Profile)), max(hw, len(row.Harness))
+	if *asJSON {
+		out := struct {
+			Cells []matrixCell `json:"cells"`
+		}{Cells: []matrixCell{}}
+		for _, row := range rows {
+			out.Cells = append(out.Cells, matrixCell{row.Profile, row.Harness, nonNil(row.Layers)})
+		}
+		if err := writeJSON(d.Stdout, out); err != nil {
+			return d.fail("prompt matrix", err)
+		}
+		return exitOK
 	}
-	for _, row := range rows {
-		fmt.Fprintf(d.Stdout, "%-*s  %-*s  %s\n", pw, row.Profile, hw, row.Harness, strings.Join(row.Layers, ", "))
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	st.Heading(d.Stdout, "prompt matrix", "", "")
+	// A column that is empty in every row (no profiles declared) says nothing.
+	showProfile := slices.ContainsFunc(rows, func(r instructions.Row) bool { return r.Profile != "" })
+	header := []string{"HARNESS", "LAYERS"}
+	if showProfile {
+		header = append([]string{"PROFILE"}, header...)
 	}
+	var table [][]string
+	for _, row := range rows {
+		cells := []string{st.M + sanitize(row.Harness) + st.O, sanitize(strings.Join(row.Layers, ", "))}
+		if showProfile {
+			cells = append([]string{st.M + sanitize(row.Profile) + st.O}, cells...)
+		}
+		table = append(table, cells)
+	}
+	if len(table) == 0 {
+		st.Empty(d.Stdout, "")
+		return exitOK
+	}
+	st.Table(d.Stdout, header, table)
 	return exitOK
 }
 
@@ -189,28 +253,59 @@ func (d Deps) runPromptCheck(args []string) int {
 	fs := d.newFlags("prompt check")
 	cf := addConfigFlags(fs)
 	all := fs.Bool("all", false, "report missing layer files of other profiles as errors")
+	asJSON := fs.Bool("json", false, "print JSON")
 	v, code := d.loadPrompt(fs, cf, args, 0)
 	if v == nil {
 		return code
 	}
 	ctxFor := func(p, h string) instructions.Context { return v.context(d, p, h) }
 	type cell struct{ profile, harness string }
-	dirty := map[cell]bool{}
+	problems := map[cell][]string{}
+	skipped := map[cell]bool{}
+	var findings []finding.Finding
 	errCount := 0
 	for _, p := range v.spec.Check(v.profiles, v.hosts, ctxFor, os.ReadFile) {
-		dirty[cell{p.Profile, p.Harness}] = true
-		label := fmt.Sprintf("%s  %s  %s", p.Profile, p.Harness, p.Layer)
+		c := cell{p.Profile, p.Harness}
+		label := strings.TrimSpace(p.Profile + " " + p.Harness + " " + p.Layer)
 		if p.Kind == instructions.MissingFile && p.Profile != v.r.Profile && !*all {
-			fmt.Fprintf(d.Stdout, "- %s: %s\n", label, skippedNote)
+			if len(problems[c]) == 0 {
+				skipped[c] = true
+			}
+			problems[c] = append(problems[c], p.Layer+": "+skippedNote)
+			findings = append(findings, finding.Note(label, "%s", skippedNote))
 			continue
 		}
+		skipped[c] = false
 		errCount++
-		fmt.Fprintf(d.Stderr, "x %s: %v\n", label, &p)
+		problems[c] = append(problems[c], p.Error())
+		findings = append(findings, finding.New(label, "%v", &p))
 	}
-	for _, row := range v.spec.Matrix(v.profiles, v.hosts) {
-		if !dirty[cell{row.Profile, row.Harness}] {
-			fmt.Fprintf(d.Stdout, "✓ %s  %s\n", row.Profile, row.Harness)
+	rows := v.spec.Matrix(v.profiles, v.hosts)
+	clean := 0
+	var cells []promptCell
+	for _, row := range rows {
+		c := cell{row.Profile, row.Harness}
+		pc := promptCell{Profile: row.Profile, Harness: row.Harness, Status: "ok"}
+		switch {
+		case len(problems[c]) == 0:
+			clean++
+		case skipped[c]:
+			pc.Status, pc.Message = "skipped", strings.Join(problems[c], "; ")
+		default:
+			pc.Status, pc.Message = sevError, strings.Join(problems[c], "; ")
 		}
+		cells = append(cells, pc)
+	}
+	if *asJSON {
+		out := struct {
+			Cells []promptCell `json:"cells"`
+		}{nonNil(cells)}
+		if err := writeJSON(d.Stdout, out); err != nil {
+			return d.fail("prompt check", err)
+		}
+	} else {
+		sortFindings(findings)
+		renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, "prompt check", "", "all layers ok", clean)
 	}
 	if errCount > 0 {
 		return exitFindings

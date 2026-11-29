@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -71,6 +72,23 @@ func (e *promptEnv) run(t *testing.T, args ...string) (code int, stdout, stderr 
 	args = append(args[:2:2], append([]string{"-file", e.cfg, "-harnesses", "claude,codex"}, args[2:]...)...)
 	code = d.Run(t.Context(), args)
 	return code, out.String(), errb.String()
+}
+
+// runTTY runs the command as if stdout were a terminal and returns stdout.
+func (e *promptEnv) runTTY(t *testing.T, args ...string) string {
+	t.Helper()
+	var out, errb bytes.Buffer
+	d := Deps{
+		Stdin: strings.NewReader(""), Stdout: &out, Stderr: &errb, GOOS: "linux",
+		Getenv:   func(k string) string { return e.env[k] },
+		Hostname: func() (string, error) { return "box", nil },
+		IsTTY:    func(io.Writer) bool { return true },
+	}
+	args = append(args[:2:2], append([]string{"-file", e.cfg, "-harnesses", "claude,codex"}, args[2:]...)...)
+	if code := d.Run(t.Context(), args); code != 0 {
+		t.Fatalf("code=%d stderr=%q", code, errb.String())
+	}
+	return out.String()
 }
 
 var allLayerFiles = map[string]string{
@@ -175,14 +193,48 @@ func TestPromptMatrix(t *testing.T) {
 	e := newPromptEnv(t, promptLayers, allLayerFiles)
 	code, stdout, stderr := e.run(t, "prompt", "matrix")
 	want := strings.Join([]string{
-		"home  claude  core, home",
-		"home  codex   core, home",
-		"work  claude  core, work",
-		"work  codex   core, work",
+		"agents prompt matrix",
+		"",
+		"  PROFILE  HARNESS  LAYERS",
+		"  home     claude   core, home",
+		"  home     codex    core, home",
+		"  work     claude   core, work",
+		"  work     codex    core, work",
 		"",
 	}, "\n")
 	if code != 0 || stdout != want {
 		t.Errorf("code=%d stdout=%q want %q stderr=%q", code, stdout, want, stderr)
+	}
+	assertGolden(t, "screen_prompt_matrix", stdout)
+}
+
+func TestPromptMatrix_JSON(t *testing.T) {
+	t.Parallel()
+	e := newPromptEnv(t, promptLayers, allLayerFiles)
+	code, stdout, stderr := e.run(t, "prompt", "matrix", "-json")
+	var got struct {
+		Cells []matrixCell `json:"cells"`
+	}
+	if code != 0 || stderr != "" || !json.Valid([]byte(stdout)) || json.Unmarshal([]byte(stdout), &got) != nil {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	want := matrixCell{Profile: "home", Harness: "claude", Layers: []string{"core", "home"}}
+	if len(got.Cells) != 4 || !cmp.Equal(got.Cells[0], want) {
+		t.Errorf("cells = %+v", got.Cells)
+	}
+}
+
+func TestPromptShow_TTYHeaderAndRawPipe(t *testing.T) {
+	t.Parallel()
+	e := newPromptEnv(t, promptLayers, allLayerFiles)
+	_, raw, _ := e.run(t, "prompt", "show")
+	if want := "core me claude work linux box\n\nwork\n"; raw != want {
+		t.Errorf("non-TTY output = %q, want %q", raw, want)
+	}
+	out := e.runTTY(t, "prompt", "show")
+	assertGolden(t, "screen_prompt_show", out)
+	if !strings.HasSuffix(out, raw) {
+		t.Errorf("TTY output does not end with the raw body: %q", out)
 	}
 }
 
@@ -190,28 +242,26 @@ func TestPromptCheck(t *testing.T) {
 	t.Parallel()
 	missingHome := map[string]string{"core.md": allLayerFiles["core.md"], "work.md": "work\n"}
 	tests := []struct {
-		name       string
-		files      map[string]string
-		extra      string
-		args       []string
-		code       int
-		stdoutHas  []string
-		stderrHas  string
-		stdoutNone string
+		name      string
+		files     map[string]string
+		extra     string
+		args      []string
+		code      int
+		stdoutHas []string
 	}{
-		{name: "clean", files: allLayerFiles, code: 0, stdoutHas: []string{"✓ home  claude", "✓ work  codex"}},
-		{name: "other profile skipped", files: missingHome, code: 0, stdoutHas: []string{"home  claude  home: skipped (not on this machine)", "✓ work  claude"}, stdoutNone: "✓ home"},
-		{name: "all makes it an error", files: missingHome, args: []string{"-all"}, code: 1, stderrHas: "home"},
-		{name: "active profile missing", files: map[string]string{"core.md": allLayerFiles["core.md"], "home.md": "h"}, code: 1, stderrHas: "work.md"},
-		{name: "unknown layer", files: allLayerFiles, extra: "\n[profiles.home2]\ninstructions = [\"ghost\"]\n", code: 1, stderrHas: "ghost"},
-		{name: "template error", files: map[string]string{"core.md": "{{.vars.absent}}", "work.md": "w", "home.md": "h"}, code: 1, stderrHas: "absent"},
+		{name: "clean", files: allLayerFiles, code: 0, stdoutHas: []string{"✓ all layers ok"}},
+		{name: "other profile skipped", files: missingHome, code: 0, stdoutHas: []string{"Notes", "home claude home  skipped (not on this machine)", "2 ok · 0 warnings · 0 errors"}},
+		{name: "all makes it an error", files: missingHome, args: []string{"-all"}, code: 1, stdoutHas: []string{"Errors", "home"}},
+		{name: "active profile missing", files: map[string]string{"core.md": allLayerFiles["core.md"], "home.md": "h"}, code: 1, stdoutHas: []string{"work.md"}},
+		{name: "unknown layer", files: allLayerFiles, extra: "\n[profiles.home2]\ninstructions = [\"ghost\"]\n", code: 1, stdoutHas: []string{"ghost"}},
+		{name: "template error", files: map[string]string{"core.md": "{{.vars.absent}}", "work.md": "w", "home.md": "h"}, code: 1, stdoutHas: []string{"absent"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			e := newPromptEnv(t, promptLayers+tt.extra, tt.files)
 			code, stdout, stderr := e.run(t, append([]string{"prompt", "check"}, tt.args...)...)
-			if code != tt.code {
+			if code != tt.code || stderr != "" {
 				t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 			}
 			for _, s := range tt.stdoutHas {
@@ -219,12 +269,41 @@ func TestPromptCheck(t *testing.T) {
 					t.Errorf("stdout missing %q: %q", s, stdout)
 				}
 			}
-			if tt.stdoutNone != "" && strings.Contains(stdout, tt.stdoutNone) {
-				t.Errorf("stdout has %q: %q", tt.stdoutNone, stdout)
-			}
-			if !strings.Contains(stderr, tt.stderrHas) {
-				t.Errorf("stderr missing %q: %q", tt.stderrHas, stderr)
-			}
 		})
+	}
+}
+
+func TestPromptCheck_Golden(t *testing.T) {
+	t.Parallel()
+	e := newPromptEnv(t, promptLayers, map[string]string{"core.md": allLayerFiles["core.md"], "work.md": "work\n"})
+	_, stdout, _ := e.run(t, "prompt", "check")
+	assertGolden(t, "screen_prompt_check", stdout)
+}
+
+func TestPromptCheck_JSON(t *testing.T) {
+	t.Parallel()
+	e := newPromptEnv(t, promptLayers, map[string]string{"core.md": allLayerFiles["core.md"], "work.md": "work\n"})
+	code, stdout, stderr := e.run(t, "prompt", "check", "-json")
+	var got struct {
+		Cells []promptCell `json:"cells"`
+	}
+	if code != 0 || stderr != "" || !json.Valid([]byte(stdout)) || json.Unmarshal([]byte(stdout), &got) != nil {
+		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	status := map[string]string{}
+	for _, c := range got.Cells {
+		status[c.Profile+"/"+c.Harness] = c.Status
+	}
+	want := map[string]string{"home/claude": "skipped", "home/codex": "skipped", "work/claude": "ok", "work/codex": "ok"}
+	if diff := cmp.Diff(want, status); diff != "" {
+		t.Errorf("status (-want +got):\n%s", diff)
+	}
+	e2 := newPromptEnv(t, promptLayers, allLayerFiles)
+	if code, out, _ := e2.run(t, "prompt", "check", "-json", "-all"); code != 0 || !strings.Contains(out, `"cells"`) {
+		t.Errorf("clean json: code=%d out=%q", code, out)
+	}
+	e3 := newPromptEnv(t, promptLayers, map[string]string{"core.md": allLayerFiles["core.md"], "work.md": "work\n"})
+	if code, out, _ := e3.run(t, "prompt", "check", "-json", "-all"); code != 1 || !strings.Contains(out, `"status": "error"`) {
+		t.Errorf("error json: code=%d out=%q", code, out)
 	}
 }

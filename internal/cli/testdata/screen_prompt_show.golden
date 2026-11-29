@@ -1,0 +1,10 @@
+agents prompt show
+
+  profile  work
+  harness  claude
+  layers   core, work
+  bytes    36
+
+core me claude work linux box
+
+work
