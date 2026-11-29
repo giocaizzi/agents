@@ -311,3 +311,32 @@ func TestPendingRemovalRecoveryBeforeInstall(t *testing.T) {
 		t.Fatalf("reinstall=%+v", res)
 	}
 }
+
+func TestAbsoluteCleanTargetOS(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		goos string
+		path string
+		want bool
+	}{
+		{"linux absolute", Linux, "/home/u/.local/bin/tool", true},
+		{"darwin absolute", Darwin, "/Users/example/.local/bin/tool", true},
+		{"windows absolute", Windows, `C:\Users\example\.local\bin\tool.exe`, true},
+		{"windows forward slashes", Windows, "C:/Users/example/.local/bin/tool.exe", true},
+		{"linux relative", Linux, ".local/bin/tool", false},
+		{"darwin traversal", Darwin, "/Users/example/bin/../tool", false},
+		{"linux repeated separator", Linux, "/home/u//bin/tool", false},
+		{"windows drive relative", Windows, `C:bin\tool.exe`, false},
+		{"windows POSIX path", Windows, "/home/u/.local/bin/tool", false},
+		{"linux mixed host path", Linux, `C:\Temp\home/.local/bin/tool`, false},
+		{"darwin mixed host path", Darwin, `C:\Temp\home/.local/bin/tool`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := absoluteClean(tc.goos, tc.path); got != tc.want {
+				t.Errorf("absoluteClean(%q, %q)=%v want=%v", tc.goos, tc.path, got, tc.want)
+			}
+		})
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"testing"
 
@@ -33,10 +34,10 @@ func reviewWrite(t *testing.T, p, body string) {
 
 func reviewNative(t *testing.T) (reviewDiskEx, Inputs, *State, Entry) {
 	t.Helper()
-	in := testInputs(Linux, config.Claude)
+	in := testInputs(runtime.GOOS, config.Claude)
 	in.Home = t.TempDir()
 	f, st := reviewDiskEx{newFake(t)}, newState(t)
-	rec, _ := RecipeFor(config.Claude, Linux)
+	rec, _ := RecipeFor(config.Claude, runtime.GOOS)
 	f.onRun = func([]string) {
 		reviewWrite(t, in.Env().Expand(rec.Native.Binary), "agents binary")
 		reviewWrite(t, in.Env().Expand(rec.Native.Paths[1])+"/release", "agents release")

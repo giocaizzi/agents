@@ -85,7 +85,7 @@ func absoluteClean(goos, p string) bool {
 		p = strings.ReplaceAll(p, `\`, "/")
 		return len(p) > 3 && p[1:3] == ":/" && path.Clean(p) == p && !strings.ContainsAny(p[3:], ":\x00")
 	}
-	return filepath.IsAbs(p) && filepath.Clean(p) == p
+	return path.IsAbs(p) && path.Clean(p) == p
 }
 
 // nativeAncestors rejects links/junctions between the user's home and the
