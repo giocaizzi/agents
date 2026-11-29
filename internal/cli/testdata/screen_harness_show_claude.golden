@@ -6,6 +6,7 @@ agents harness show — claude
     install.prune          true   <cfg>/cfg.toml
 
   CLI
+  provider         single
   selected         yes
   source           missing
   version          —

@@ -1,11 +1,11 @@
 agents harness — CLI status
 
-  HARNESS      SELECTED  SOURCE   VERSION  METHOD  PATH
-  claude       ✓         missing  —        npm     —
-  copilot      –         user     1.2.3    native  /tools/copilot
-  vscode       –         missing  —        none    —
-  codex        –         missing  —        native  —
-  opencode     –         missing  —        native  —
-  pi           ✓         missing  —        bun     —
-  omp          –         missing  —        native  —
-  antigravity  –         missing  —        native  —
+  HARNESS      PROVIDER  SELECTED  SOURCE   VERSION  METHOD  PATH
+  claude       single    ✓         missing  —        npm     —
+  copilot      single    –         user     1.2.3    native  /tools/copilot
+  vscode       single    –         missing  —        none    —
+  codex        single    –         missing  —        native  —
+  opencode     mixed     –         missing  —        native  —
+  pi           mixed     ✓         missing  —        bun     —
+  omp          mixed     –         missing  —        native  —
+  antigravity  single    –         missing  —        native  —
