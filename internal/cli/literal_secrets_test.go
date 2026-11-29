@@ -217,3 +217,49 @@ func TestLiteralSecretsShortValuesKeepModes(t *testing.T) {
 		}
 	})
 }
+
+// Removing an MCP server from the config prints its old values as «removed»
+// on the - lines of every native file. Codex's config.toml is written with
+// TOML literal strings ('...'), which the removed-value mask does not match,
+// so the old header and env values print in clear text there.
+func TestLiteralSecretsRemovedServerRedacted(t *testing.T) {
+	t.Parallel()
+	const servers = `
+[mcp.servers.keep]
+command = "keep-server"
+`
+	const gone = `[mcp.servers.gone]
+url = "https://gone.example.com/mcp"
+headers = { Authorization = "Bearer ` + litHeader + `" }
+[mcp.servers.gone2]
+command = "gone-server"
+env = { TOKEN = "` + litEnv + `" }
+`
+	for _, tc := range []struct{ harness, xfail string }{
+		{"claude", ""},
+		{"opencode", ""},
+		{"codex", "xfail: maskWhole matches only double-quoted TOML strings; codex config.toml holds 'literal' strings"},
+	} {
+		t.Run(tc.harness, func(t *testing.T) {
+			t.Parallel()
+			if tc.xfail != "" {
+				t.Skip(tc.xfail)
+			}
+			e := newStdEnv(t, "")
+			base := "schema_version = 1\nharnesses = [\"" + tc.harness + "\"]\n" + servers
+			if code := e.run("apply", "-file", e.writeConfig(t, base+gone)); code != 0 {
+				t.Fatalf("apply exit = %d, stderr = %s", code, e.errOut)
+			}
+			cfg := e.writeConfig(t, base)
+			for _, args := range [][]string{{"apply", "-n"}, {"apply", "-n", "-json"}} {
+				if code := e.run(append(args, "-file", cfg)...); code != 0 {
+					t.Fatalf("%v exit = %d, stderr = %s", args, code, e.errOut)
+				}
+				if !strings.Contains(e.out.String(), "removed") {
+					t.Errorf("%v: no removed mark:\n%s", args, e.out)
+				}
+				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), litHeader, litEnv)
+			}
+		})
+	}
+}
