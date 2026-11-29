@@ -78,6 +78,7 @@ func helpTree() helpNode {
 		}},
 		{name: commandPlugins, summary: "Inspect, update, or prune plugins", defaults: "Without a subcommand, lists plugins.", children: []helpNode{
 			{name: commandList, summary: "Inspect configured plugins", defaults: "Reads plugins from the configuration and the registry checkout.", env: pluginHelpEnv, example: "agents plugins list -json"},
+			{name: commandShow, summary: "Show the plugin configuration and registry, or one plugin", arguments: "[name]  Plugin to show (default: the config section and registry checkout).", defaults: "Without name, prints the resolved plugins config with its origin and the registry checkout (source, path, revision, last pull) and makes no network request; with name, that plugin's per-harness state, versions, source and config rows. -json prints {config, registry} or {plugin, config}.", env: pluginHelpEnv, example: "agents plugins show dev-tools"},
 			{name: "update", summary: "Update plugins across harnesses", defaults: "Pulls the registry checkout at most once a day (-force always); -n previews changes.", env: pluginHelpEnv, example: "agents plugins update -n"},
 			{name: commandPrune, summary: "Prune plugins across harnesses", defaults: "-n previews removals.", env: pluginHelpEnv, example: "agents plugins prune -n"},
 		}},

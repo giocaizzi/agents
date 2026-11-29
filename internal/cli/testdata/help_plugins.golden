@@ -5,6 +5,7 @@ USAGE
 
 COMMANDS
   list         Inspect configured plugins
+  show         Show the plugin configuration and registry, or one plugin
   update       Update plugins across harnesses
   prune        Prune plugins across harnesses
 
