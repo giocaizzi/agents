@@ -32,10 +32,7 @@ func (s *stringListFlag) Set(val string) error {
 
 func (d Deps) runMCP(ctx context.Context, args []string) int {
 	if len(args) == 0 {
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%smissing mcp subcommand (e.g. sync, add)%s\n\n", st.R, st.O)
-		d.printHelp(d.Stderr, "mcp", nil)
-		return 2
+		return d.usageFail("mcp", errors.New("missing subcommand (e.g. sync, add)"), "mcp", nil)
 	}
 
 	sub := args[0]
@@ -53,10 +50,7 @@ func (d Deps) runMCP(ctx context.Context, args []string) int {
 	case "help", "--help", "-h":
 		return d.explicitHelp(ctx, append([]string{"mcp"}, rest...))
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown mcp subcommand: %s%s\n\n", st.R, sub, st.O)
-		d.printHelp(d.Stderr, "mcp", nil)
-		return 2
+		return d.usageFail("mcp", fmt.Errorf("unknown subcommand: %s", sub), "mcp", nil)
 	}
 }
 
@@ -71,14 +65,12 @@ func (d Deps) runMCPSync(_ context.Context, args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintf(d.Stderr, "mcp sync takes at most one path, got %d\n\n", fs.NArg())
-		d.printHelp(d.Stderr, "mcp sync", fs)
-		return exitUsage
+		return d.usageFail("mcp sync", fmt.Errorf("takes at most one path, got %d", fs.NArg()), "mcp sync", fs)
 	}
 
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		return d.mcpFailure(err)
+		return d.mcpFailure("mcp sync", err)
 	}
 	if fs.NArg() == 1 {
 		return d.syncMCPDir(r, fs.Arg(0), *accountFlag, *dryRun, *asJSON)
@@ -89,7 +81,7 @@ func (d Deps) runMCPSync(_ context.Context, args []string) int {
 	}
 	plan, err := harness.RenderWorkspaces(r, d.harnessEnv(r))
 	if err != nil {
-		return d.mcpFailure(err)
+		return d.mcpFailure("mcp sync", err)
 	}
 	return d.applyMCP(filepath.Join(r.Dirs.State, "apply.json"), plan.Targets, plan.Warnings, *dryRun, *asJSON)
 }
@@ -99,19 +91,19 @@ func (d Deps) runMCPSync(_ context.Context, args []string) int {
 func (d Deps) syncMCPDir(r *config.Resolved, dir, account string, dryRun, asJSON bool) int {
 	root, err := filepath.Abs(dir)
 	if err != nil {
-		return d.mcpFailure(fmt.Errorf("resolve %s: %w", dir, err))
+		return d.mcpFailure("mcp sync", fmt.Errorf("resolve %s: %w", dir, err))
 	}
 	if account == "" {
 		account = d.Getenv("MCP_CONNECTOR_ACCOUNT")
 	}
 	f, err := os.Open(filepath.Join(root, mcpsync.SourceFilename)) //nolint:gosec // the directory comes from the user
 	if err != nil {
-		return d.mcpFailure(fmt.Errorf("open %s: %w", mcpsync.SourceFilename, err))
+		return d.mcpFailure("mcp sync", fmt.Errorf("open %s: %w", mcpsync.SourceFilename, err))
 	}
 	defer f.Close()
 	src, err := mcpsync.ParseAndValidate(f, account)
 	if err != nil {
-		return d.mcpFailure(err)
+		return d.mcpFailure("mcp sync", err)
 	}
 
 	selected := harness.Selected(r.Harnesses)
@@ -141,21 +133,19 @@ func (d Deps) applyMCP(statePath string, targets []apply.Target, warnings []stri
 	results, err := engine.Run(targets)
 	code := exitOK
 	if err != nil {
-		code = d.mcpFailure(err)
+		code = d.mcpFailure("mcp sync", err)
 	}
 	for _, res := range results {
 		if res.Err != nil {
-			d.mcpFailure(fmt.Errorf("%s: %w", res.Target.Path, res.Err))
+			d.mcpFailure("mcp sync", fmt.Errorf("%s: %w", res.Target.Path, res.Err))
 		}
 	}
 	return max(code, d.emitApply(applyView{Cmd: "mcp sync", Dry: dryRun, Results: results}, asJSON))
 }
 
-// mcpFailure prints err on stderr and returns the failure exit code.
-func (d Deps) mcpFailure(err error) int {
-	st := term.NewStyle(d.Stderr, d.Getenv)
-	fmt.Fprintf(d.Stderr, "%serror:%s %v\n", st.R, st.O, err)
-	return exitFindings
+// mcpFailure prints err for command cmd on stderr and returns the failure exit code.
+func (d Deps) mcpFailure(cmd string, err error) int {
+	return d.fail(cmd, err)
 }
 
 // printMCPWarnings reports, on stderr, settings a native target cannot represent.
@@ -254,10 +244,7 @@ func (d Deps) runMCPAdd(_ context.Context, args []string) int {
 	}
 
 	if fs.NArg() < 2 {
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%smcp add requires <name> and <commandOrUrl>%s\n\n", st.R, st.O)
-		d.printHelp(d.Stderr, "mcp add", fs)
-		return 2
+		return d.usageFail("mcp add", errors.New("requires <name> and <commandOrUrl>"), "mcp add", fs)
 	}
 
 	name := fs.Arg(0)
@@ -266,29 +253,21 @@ func (d Deps) runMCPAdd(_ context.Context, args []string) int {
 
 	envMap, envErr := parseEnvFlags(envFlags)
 	if envErr != nil {
-		errSt := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%serror:%s %v\n", errSt.R, errSt.O, envErr)
-		return 2
+		return d.failCode("mcp add", envErr, exitUsage)
 	}
 
 	headerMap, hdrErr := parseHeaderFlags(headerFlags)
 	if hdrErr != nil {
-		errSt := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%serror:%s %v\n", errSt.R, errSt.O, hdrErr)
-		return 2
+		return d.failCode("mcp add", hdrErr, exitUsage)
 	}
 
 	opts, optErr := buildAddOptions(name, cmdOrURL, *typeFlag, extraArgs, envMap, headerMap)
 	if optErr != nil {
-		errSt := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%serror:%s %v\n", errSt.R, errSt.O, optErr)
-		return 2
+		return d.failCode("mcp add", optErr, exitUsage)
 	}
 
 	if addErr := mcpsync.AddServer(*dirFlag, opts); addErr != nil {
-		errSt := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%serror:%s %v\n", errSt.R, errSt.O, addErr)
-		return 1
+		return d.fail("mcp add", addErr)
 	}
 
 	writeAddedServer(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), name)
@@ -299,7 +278,7 @@ func (d Deps) runMCPAdd(_ context.Context, args []string) int {
 
 	r, cfgErr := d.loadConfig(&configFlags{})
 	if cfgErr != nil {
-		return d.mcpFailure(cfgErr)
+		return d.mcpFailure("mcp add", cfgErr)
 	}
 	return d.syncMCPDir(r, *dirFlag, *accountFlag, false, false)
 }

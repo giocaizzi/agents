@@ -59,14 +59,12 @@ func (d Deps) runModelsTiers(_ context.Context, args []string) int {
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "models tiers: %v\n", err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	rep := buildTiersReport(r, d.harnessEnv(r).Agents)
 	if *asJSON {
 		if err := writeJSON(d.Stdout, rep); err != nil {
-			fmt.Fprintf(d.Stderr, "models tiers: %v\n", err)
-			return exitFindings
+			return d.fail(fs.Name(), err)
 		}
 		return exitOK
 	}

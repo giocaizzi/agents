@@ -158,7 +158,7 @@ func TestHarnessUsageAndExitCodes(t *testing.T) {
 		{[]string{"install", "vscode"}, 2, "not an installable"},
 		{[]string{"remove", "unknown"}, 2, "not an installable"},
 		{[]string{"install", "claude", "unknown"}, 2, "not an installable"},
-		{[]string{"unknown"}, 2, "unknown harness command"},
+		{[]string{"unknown"}, 2, "unknown subcommand: unknown"},
 		{[]string{"status", "extra"}, 2, "no arguments"},
 		{[]string{"install", "-bogus"}, 2, "flag parse error"},
 		{[]string{"remove", "claude"}, 1, "refused remove claude"},

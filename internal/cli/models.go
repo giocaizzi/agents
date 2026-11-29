@@ -75,19 +75,14 @@ func (d Deps) runModels(ctx context.Context, args []string) int {
 		case helpCmd:
 			return d.explicitHelp(ctx, append([]string{"models"}, args[1:]...))
 		default:
-			st := term.NewStyle(d.Stderr, d.Getenv)
-			fmt.Fprintf(d.Stderr, "%sunknown models subcommand: %s%s\n\n", st.R, args[0], st.O)
-			d.printHelp(d.Stderr, "models", nil)
-			return 2
+			return d.usageFail("models", fmt.Errorf("unknown subcommand: %s", args[0]), "models", nil)
 		}
 	}
 	return d.runModelsList(commandModels, args)
 }
 
-func (d Deps) modelsFail(format string, a ...any) int {
-	st := term.NewStyle(d.Stderr, d.Getenv)
-	fmt.Fprintf(d.Stderr, "%serror:%s %s\n", st.R, st.O, fmt.Sprintf(format, a...))
-	return 1
+func (d Deps) modelsFail(cmd, format string, a ...any) int {
+	return d.fail(cmd, fmt.Errorf(format, a...))
 }
 
 func (d Deps) flagFail(err error) int {
@@ -192,15 +187,15 @@ func (d Deps) runModelsList(name string, args []string) int {
 	}
 	r, err := d.loadConfig(&configFlags{})
 	if err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail(name, "%v", err)
 	}
 	c, _, err := d.loadCatalog(r, *file, true)
 	if err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail(name, "%v", err)
 	}
 	if *asJSON {
 		if err := writeJSON(d.Stdout, buildModelsView(c)); err != nil {
-			return d.modelsFail("%v", err)
+			return d.modelsFail(name, "%v", err)
 		}
 		return 0
 	}
@@ -294,43 +289,43 @@ func (d Deps) syncModels(ctx context.Context, opts modelsOpts, ep endpoints, now
 	if r == nil {
 		var err error
 		if r, err = d.loadConfig(&configFlags{}); err != nil {
-			return d.modelsFail("%v", err)
+			return d.modelsFail("models sync", "%v", err)
 		}
 	}
 	c, path, err := d.loadCatalog(r, opts.file, false)
 	if err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 	if c.Schema != catalog.Schema {
-		return d.modelsFail("%s: schema %d, want %d", path, c.Schema, catalog.Schema)
+		return d.modelsFail("models sync", "%s: schema %d, want %d", path, c.Schema, catalog.Schema)
 	}
 
 	f := fetcher{client: &http.Client{Timeout: 60 * time.Second}, backoff: ep.backoff}
 	src := catalog.Sources{Today: now().Format("2006-01-02")}
 
 	if src.ModelsDev, err = f.modelsDev(ctx, ep, c.Providers); err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 	if src.Arena, err = f.arena(ctx, ep); err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 	if src.Epoch, err = f.epoch(ctx, ep); err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 
 	next, rep := catalog.Apply(c, src)
 	if len(rep.Missing) > 0 {
-		return d.modelsFail("pinned models with no data: %s (fix the pin id in models.json)", strings.Join(rep.Missing, ", "))
+		return d.modelsFail("models sync", "pinned models with no data: %s (fix the pin id in models.json)", strings.Join(rep.Missing, ", "))
 	}
 	if err = next.Validate(); err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 	jsonData, err := catalog.Marshal(next)
 	if err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 	if err = writeFilesAtomic([]fileWrite{{path, jsonData}}); err != nil {
-		return d.modelsFail("%v", err)
+		return d.modelsFail("models sync", "%v", err)
 	}
 
 	if opts.json {
@@ -341,7 +336,7 @@ func (d Deps) syncModels(ctx context.Context, opts modelsOpts, ep endpoints, now
 			Stale:    nonNil(rep.Stale),
 		}
 		if err := writeJSON(d.Stdout, view); err != nil {
-			return d.modelsFail("%v", err)
+			return d.modelsFail("models sync", "%v", err)
 		}
 		return 0
 	}

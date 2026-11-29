@@ -11,7 +11,6 @@ import (
 	"runtime/debug"
 
 	"github.com/giocaizzi/agents/internal/harnesscli"
-	"github.com/giocaizzi/agents/internal/term"
 )
 
 // Deps holds the injected dependencies for the CLI.
@@ -120,10 +119,7 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		d.printHelp(d.Stdout, "", nil)
 		return 0
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown command: %s%s\n\n", st.R, cmd, st.O)
-		d.printHelp(d.Stderr, "", nil)
-		return 2
+		return d.usageFail("agents", fmt.Errorf("unknown command: %s", cmd), "", nil)
 	}
 }
 

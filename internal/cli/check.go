@@ -26,8 +26,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 
 	findings := d.validate(r)
@@ -52,8 +51,7 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 
 	if *asJSON {
 		if err := writeFindingsJSON(d, findings); err != nil {
-			fmt.Fprintln(d.Stderr, err)
-			return exitFindings
+			return d.fail(fs.Name(), err)
 		}
 	} else {
 		renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, commandCheck, configSubtitle(r), "config ok", 0)

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"flag"
 	"fmt"
 	"io"
 
@@ -42,9 +43,23 @@ func (d Deps) tty(w io.Writer) bool {
 // returns exit code 1. It writes nothing to stdout, so a failed -json run
 // leaves stdout empty.
 func (d Deps) fail(cmd string, err error) int {
+	return d.failCode(cmd, err, exitFindings)
+}
+
+// failCode is fail with another exit code, such as exitUsage.
+func (d Deps) failCode(cmd string, err error, code int) int {
 	st := term.NewStyle(d.Stderr, d.Getenv)
 	fmt.Fprintf(d.Stderr, "%s %s: %v\n", st.Glyph(term.Err), cmd, err)
-	return 1
+	return code
+}
+
+// usageFail reports a usage error as "✗ cmd: message", then the help of
+// helpPath (with its flags when fs is set), and returns exitUsage.
+func (d Deps) usageFail(cmd string, err error, helpPath string, fs *flag.FlagSet) int {
+	d.failCode(cmd, err, exitUsage)
+	fmt.Fprintln(d.Stderr)
+	d.printHelp(d.Stderr, helpPath, fs)
+	return exitUsage
 }
 
 // answerYes is the word for a true cell or a confirmed prompt.

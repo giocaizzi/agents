@@ -63,31 +63,26 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintf(d.Stderr, "%s: unexpected argument %q\n", cmd, fs.Arg(1))
-		return exitUsage
+		return d.failCode(cmd, fmt.Errorf("unexpected argument %q", fs.Arg(1)), exitUsage)
 	}
 	name := config.Harness(fs.Arg(0))
 	if fs.NArg() == 1 && !name.Valid() {
-		fmt.Fprintf(d.Stderr, "%s: unknown harness %q\n", cmd, fs.Arg(0))
-		return exitUsage
+		return d.failCode(cmd, fmt.Errorf("unknown harness %q", fs.Arg(0)), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(cmd, err)
 	}
 	rows, err := d.harnessRows(ctx, r)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(cmd, err)
 	}
 	plan, err := d.renderPlan(r)
 	for _, w := range plan.Warnings {
 		fmt.Fprintf(d.Stderr, "warning: %s\n", w)
 	}
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(cmd, err)
 	}
 	docs, err := harnessShowDocs(r, d.catalogOrEmpty(r), rows, plan.Targets, names(name, fs.NArg(), r))
 	if err != nil {

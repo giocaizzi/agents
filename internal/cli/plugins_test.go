@@ -205,7 +205,7 @@ func TestPluginsListHarnessDirOverridesCheckout(t *testing.T) {
 func TestPluginsListConfigError(t *testing.T) {
 	t.Parallel()
 	e := newPluginEnv(t, "not = [valid")
-	if code, _, errOut := e.run(t, "list"); code != exitFindings || !strings.Contains(errOut, "plugins:") {
+	if code, _, errOut := e.run(t, "list"); code != exitFindings || !strings.Contains(errOut, "✗ plugins list:") {
 		t.Errorf("code = %d, stderr = %q; want exit 1 with a plugins error", code, errOut)
 	}
 }

@@ -40,8 +40,7 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	plan, err := d.renderPlan(r)
 	for _, w := range plan.Warnings {
@@ -51,8 +50,7 @@ func (d Deps) runRender(_ context.Context, args []string) int {
 		fmt.Fprintf(d.Stderr, "note: %s\n", n)
 	}
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	want := strings.ToLower(strings.TrimSpace(*only))
 	var targets []apply.Target
@@ -74,8 +72,7 @@ func (d Deps) renderJSON(targets []apply.Target, full bool) int {
 	for _, t := range targets {
 		doc, err := buildRenderDoc(t, full)
 		if err != nil {
-			fmt.Fprintf(d.Stderr, "%s: %v\n", t.Path, err)
-			return exitFindings
+			return d.fail(commandRender, fmt.Errorf("%s: %w", t.Path, err))
 		}
 		docs = append(docs, doc)
 	}
@@ -100,8 +97,7 @@ func (d Deps) renderText(targets []apply.Target, full bool) int {
 		}
 		body, err := renderBody(t)
 		if err != nil {
-			fmt.Fprintf(d.Stderr, "%s: %v\n", t.Path, err)
-			return exitFindings
+			return d.fail(commandRender, fmt.Errorf("%s: %w", t.Path, err))
 		}
 		if decorate {
 			fmt.Fprintln(d.Stdout)

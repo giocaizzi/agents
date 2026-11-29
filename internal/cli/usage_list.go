@@ -50,8 +50,7 @@ func (d Deps) runUsageListWith(args []string, store provider.Store, f usageFetch
 		return d.parseFailure(flags, err)
 	}
 	if flags.NArg() > 0 {
-		fmt.Fprintf(d.Stderr, "usage list: unexpected argument %q\n", flags.Arg(0))
-		return 2
+		return d.failCode("usage list", fmt.Errorf("unexpected argument %q", flags.Arg(0)), exitUsage)
 	}
 
 	cached := d.readCachedUsage()
@@ -137,8 +136,7 @@ func (d Deps) runUsageShowWith(args []string, f usageFetcher) int {
 		return d.parseFailure(flags, err)
 	}
 	if flags.NArg() > 1 {
-		fmt.Fprintf(d.Stderr, "usage show: unexpected argument %q\n", flags.Arg(1))
-		return 2
+		return d.failCode("usage show", fmt.Errorf("unexpected argument %q", flags.Arg(1)), exitUsage)
 	}
 
 	cached := d.readCachedUsage()

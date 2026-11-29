@@ -280,13 +280,11 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins update", err)
 	}
 	mgr := setup.mgr
 	if mgr.HarnessDir == "" {
-		fmt.Fprintln(d.Stderr, "plugins: no plugin registry configured; set [plugins] registry or pass -harness-dir")
-		return 1
+		return d.fail("plugins update", errors.New("no plugin registry configured; set [plugins] registry or pass -harness-dir"))
 	}
 
 	// In -json mode the screen goes nowhere: stdout holds only the document.
@@ -304,8 +302,7 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 	sync := checkoutSync{run: run, now: now, registry: setup.registry, dir: mgr.HarnessDir, stamp: stamp, dryRun: flags.dryRun, force: flags.force}
 	action, err := out.syncCheckout(ctx, st, sync)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins update: %v\n", err)
-		return 1
+		return d.fail("plugins update", err)
 	}
 
 	list, rev := mgr.Inspect(ctx)
@@ -323,8 +320,7 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 
 	if slices.ContainsFunc(targets, func(h string) bool { return len(behindChanges(list, h)) > 0 }) {
 		if err := out.advanceCheckout(ctx, st, sync, rev); err != nil {
-			fmt.Fprintf(d.Stderr, "plugins update: %v\n", err)
-			return 1
+			return d.fail("plugins update", err)
 		}
 	}
 

@@ -18,7 +18,7 @@ func TestRemovedCommandsFailLocally(t *testing.T) {
 		want string
 	}{
 		{"statusline", []string{"statusline", "--help"}, "unknown command: statusline"},
-		{"models render", []string{"models", "render", "--help"}, "unknown models subcommand: render"},
+		{"models render", []string{"models", "render", "--help"}, "✗ models: unknown subcommand: render"},
 		{"sync doc", []string{"models", "sync", "-doc", "unused.md", "-file", filepath.Join(t.TempDir(), "missing.json")}, "flag provided but not defined: -doc"},
 		{"help statusline", []string{"help", "statusline"}, "unknown help command: statusline"},
 		{"help models render", []string{"help", "models", "render"}, "unknown help command: models render"},

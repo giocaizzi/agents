@@ -73,13 +73,11 @@ func (d Deps) runConfigList(args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(d.Stderr, "config list: unexpected argument %q\n", fs.Arg(0))
-		return exitUsage
+		return d.failCode(fs.Name(), fmt.Errorf("unexpected argument %q", fs.Arg(0)), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	doc := configListDoc{Layers: nonNil(configLayers(r)), Profiles: []configProfile{}}
 	for _, name := range slices.Sorted(maps.Keys(r.Config.Profiles)) {

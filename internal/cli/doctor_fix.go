@@ -216,8 +216,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 	}
 	state, err := d.doctorCompute(now, note, cf)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "doctor: %v\n", err)
-		return 1
+		return d.fail("doctor", err)
 	}
 	st := term.NewStyle(d.Stdout, d.Getenv)
 	if !asJSON && (!quiet || doctor.Loud(state.findings)) {
@@ -247,8 +246,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 
 	if len(rep.Applied) > 0 {
 		if state, err = d.doctorCompute(now, note, cf); err != nil {
-			fmt.Fprintf(d.Stderr, "doctor: %v\n", err)
-			return 1
+			return d.fail("doctor", err)
 		}
 	}
 	if asJSON {
@@ -257,8 +255,7 @@ func (d Deps) doctorFix(now func() time.Time, quiet, asJSON, dry bool, cf *confi
 			Fixes    fixReport        `json:"fixes"`
 		}{nonNil(state.findings), rep.nonNil()}
 		if err := writeJSON(d.Stdout, doc); err != nil {
-			fmt.Fprintf(d.Stderr, "doctor: %v\n", err)
-			return 1
+			return d.fail("doctor", err)
 		}
 		return 0
 	}

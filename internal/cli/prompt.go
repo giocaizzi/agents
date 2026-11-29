@@ -58,10 +58,7 @@ func (d Deps) runPrompt(ctx context.Context, args []string) int {
 	case helpCmd, helpFlag, "-h":
 		return d.explicitHelp(ctx, append([]string{commandPrompt}, rest...))
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown prompt subcommand: %s%s\n\n", st.R, args[0], st.O)
-		d.printHelp(d.Stderr, commandPrompt, nil)
-		return exitUsage
+		return d.usageFail(commandPrompt, fmt.Errorf("unknown subcommand: %s", args[0]), commandPrompt, nil)
 	}
 }
 
@@ -82,14 +79,11 @@ func (d Deps) loadPrompt(fs *flag.FlagSet, cf *configFlags, args []string, wantA
 		return nil, d.parseFailure(fs, err)
 	}
 	if fs.NArg() != wantArgs {
-		fmt.Fprintf(d.Stderr, "%s: want %d argument(s), got %d\n\n", fs.Name(), wantArgs, fs.NArg())
-		d.printHelp(d.Stderr, fs.Name(), fs)
-		return nil, exitUsage
+		return nil, d.usageFail(fs.Name(), fmt.Errorf("want %d argument(s), got %d", wantArgs, fs.NArg()), fs.Name(), fs)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "%s: %v\n", fs.Name(), err)
-		return nil, exitFindings
+		return nil, d.fail(fs.Name(), err)
 	}
 	dir := r.Config.Instructions.Dir
 	if dir == "" {
@@ -97,8 +91,7 @@ func (d Deps) loadPrompt(fs *flag.FlagSet, cf *configFlags, args []string, wantA
 	}
 	dir, unset := config.ExpandPath(dir, d.home(), d.Getenv)
 	if len(unset) > 0 {
-		fmt.Fprintf(d.Stderr, "%s: instructions.dir: ${%s} is unset\n", fs.Name(), strings.Join(unset, "}, ${"))
-		return nil, exitFindings
+		return nil, d.fail(fs.Name(), fmt.Errorf("instructions.dir: ${%s} is unset", strings.Join(unset, "}, ${")))
 	}
 	v := &promptView{r: r, spec: harness.InstructionSpec(&r.Config, dir), hostname: d.harnessEnv(r).Hostname}
 	v.profiles = slices.Sorted(maps.Keys(r.Config.Profiles))
@@ -124,8 +117,7 @@ func (d Deps) runPromptEdit(ctx context.Context, args []string) int {
 	}
 	name := fs.Arg(0)
 	if _, ok := v.spec.Layers[name]; !ok {
-		fmt.Fprintf(d.Stderr, "prompt edit: layer %q is not declared (declared: %s)\n", name, strings.Join(slices.Sorted(maps.Keys(v.spec.Layers)), ", "))
-		return exitFindings
+		return d.fail("prompt edit", fmt.Errorf("layer %q is not declared (declared: %s)", name, strings.Join(slices.Sorted(maps.Keys(v.spec.Layers)), ", ")))
 	}
 	file := v.spec.Path(name)
 	var argv []string
@@ -137,12 +129,10 @@ func (d Deps) runPromptEdit(ctx context.Context, args []string) int {
 	} else if editor := editorArgv(d.Getenv("EDITOR"), file); len(editor) > 0 {
 		argv = editor
 	} else {
-		fmt.Fprintln(d.Stderr, "prompt edit: set instructions.edit_command or $EDITOR")
-		return exitFindings
+		return d.fail("prompt edit", errors.New("set instructions.edit_command or $EDITOR"))
 	}
 	if err := d.launchEditor(ctx, argv); err != nil {
-		fmt.Fprintf(d.Stderr, "prompt edit: run %s: %v\n", argv[0], err)
-		return exitFindings
+		return d.fail("prompt edit", fmt.Errorf("run %s: %w", argv[0], err))
 	}
 	return exitOK
 }
@@ -158,15 +148,13 @@ func (d Deps) runPromptShow(args []string) int {
 	h := *hf
 	if h == "" {
 		if len(v.hosts) == 0 {
-			fmt.Fprintln(d.Stderr, "prompt show: no harness selected; pass -harness")
-			return exitFindings
+			return d.fail("prompt show", errors.New("no harness selected; pass -harness"))
 		}
 		h = v.hosts[0]
 	}
 	text, err := v.spec.Render(v.context(d, v.r.Profile, h), os.ReadFile)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "prompt show: %v\n", err)
-		return exitFindings
+		return d.fail("prompt show", err)
 	}
 	if d.tty(d.Stdout) {
 		st := term.NewStyle(d.Stdout, d.Getenv)

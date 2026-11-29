@@ -91,8 +91,7 @@ func (d Deps) runModelsConfig(_ context.Context, args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(d.Stderr, "%s: unexpected argument %q\n", cmd, fs.Arg(0))
-		return 2
+		return d.failCode(cmd, fmt.Errorf("unexpected argument %q", fs.Arg(0)), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {

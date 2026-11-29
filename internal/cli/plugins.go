@@ -45,10 +45,7 @@ func (d Deps) runPlugins(ctx context.Context, args []string) int {
 	case commandShow:
 		return d.runPluginsShow(ctx, rest)
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown plugins subcommand: %s%s\n", st.R, subcmd, st.O)
-		d.printHelp(d.Stderr, "plugins", nil)
-		return 2
+		return d.usageFail("plugins", fmt.Errorf("unknown subcommand: %s", subcmd), "plugins", nil)
 	}
 }
 
@@ -199,8 +196,7 @@ func (d Deps) runPluginsList(ctx context.Context, args []string) int {
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins list", err)
 	}
 	mgr := setup.mgr
 
@@ -208,8 +204,7 @@ func (d Deps) runPluginsList(ctx context.Context, args []string) int {
 
 	if flags.jsonOutput {
 		if encodeErr := writeJSON(d.Stdout, nonNil(list)); encodeErr != nil {
-			fmt.Fprintf(d.Stderr, "json encode: %v\n", encodeErr)
-			return 1
+			return d.fail("plugins list", encodeErr)
 		}
 		return 0
 	}
@@ -295,15 +290,13 @@ func (d Deps) runPluginsPrune(_ context.Context, args []string) int {
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins prune", err)
 	}
 	mgr := setup.mgr
 
 	candidates, err := mgr.FindPruneCandidates()
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "prune search: %v\n", err)
-		return 1
+		return d.fail("plugins prune", fmt.Errorf("search: %w", err))
 	}
 
 	// In -json mode the screen goes nowhere: stdout holds only the document.
@@ -326,8 +319,7 @@ func (d Deps) runPluginsPrune(_ context.Context, args []string) int {
 	default:
 		removed, err = mgr.Prune(candidates)
 		if err != nil {
-			fmt.Fprintf(d.Stderr, "prune error: %v\n", err)
-			return 1
+			return d.fail("plugins prune", err)
 		}
 		for _, p := range removed {
 			fmt.Fprintf(out.Stdout, "  %s removed %s\n", st.Glyph(term.OK), p)

@@ -25,6 +25,8 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 | 1 | Error findings, a refused target, a failed operation, or live file drift reported by `check -live` |
 | 2 | Usage error: unknown command, bad or missing flag, wrong argument count |
 
+Fatal errors print `✗ <command>: <message>` on stderr; with `-json` stdout stays empty.
+
 `models`, `doctor`, `usage` and `harness status` are advisory: they report and do not fail on a finding. Config load errors still fail config-reading commands. CLI ownership drift (`drift remove <harness>`) does not fail an operation.
 
 ## Commands

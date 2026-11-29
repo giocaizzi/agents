@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -34,9 +35,7 @@ func (d Deps) runHarness(ctx context.Context, args []string) int {
 			command, args = args[0], args[1:]
 		default:
 			if !strings.HasPrefix(args[0], "-") {
-				fmt.Fprintf(d.Stderr, "unknown harness command: %s\n\n", args[0])
-				d.printHelp(d.Stderr, commandHarness, nil)
-				return exitUsage
+				return d.usageFail(commandHarness, fmt.Errorf("unknown subcommand: %s", args[0]), commandHarness, nil)
 			}
 		}
 	}
@@ -107,25 +106,21 @@ func (d Deps) runHarnessStatus(ctx context.Context, command string, args []strin
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() != 0 {
-		fmt.Fprintf(d.Stderr, "harness %s takes no arguments\n", command)
-		return exitUsage
+		return d.failCode(fs.Name(), errors.New("takes no arguments"), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	rows, err := d.harnessRows(ctx, r)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	if *asJSON {
 		if err := writeJSON(d.Stdout, struct {
 			Harnesses []harnessStatusRow `json:"harnesses"`
 		}{nonNil(rows)}); err != nil {
-			fmt.Fprintf(d.Stderr, "harness %s: %v\n", command, err)
-			return exitFindings
+			return d.fail(fs.Name(), err)
 		}
 		return exitOK
 	}
@@ -187,27 +182,23 @@ func (d Deps) runHarnessAction(ctx context.Context, command string, args []strin
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() == 0 {
-		fmt.Fprintf(d.Stderr, "harness %s needs at least one harness\n", command)
-		return exitUsage
+		return d.failCode(fs.Name(), errors.New("needs at least one harness"), exitUsage)
 	}
 	names := make([]config.Harness, 0, fs.NArg())
 	for _, name := range fs.Args() {
 		h := config.Harness(name)
 		if !h.Valid() || !harnesscli.Installable(h) {
-			fmt.Fprintf(d.Stderr, "harness %s: %q is not an installable harness\n", command, name)
-			return exitUsage
+			return d.failCode(fs.Name(), fmt.Errorf("%q is not an installable harness", name), exitUsage)
 		}
 		names = append(names, h)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	in, ex := d.installInputs(r), d.Installer
 	probes := harnesscli.Probe(ctx, ex, in, st)

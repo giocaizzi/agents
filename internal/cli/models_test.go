@@ -279,7 +279,7 @@ func TestModelsRouting(t *testing.T) {
 		if code := d.Run(ctx, []string{"models", "bogus"}); code != 2 {
 			t.Fatalf("exit %d, want 2", code)
 		}
-		if !strings.Contains(stderr.String(), "unknown models subcommand: bogus") {
+		if !strings.Contains(stderr.String(), "✗ models: unknown subcommand: bogus") {
 			t.Errorf("stderr: %q", stderr.String())
 		}
 	})
@@ -340,7 +340,7 @@ func TestModelsShow(t *testing.T) {
 		},
 		{name: "-file wins over the cache dir", cacheFile: "models-invalid.json", fileFlag: "models.json", wantStdout: opus},
 		{name: "invalid file lists the errors", fileFlag: "models-invalid.json", wantCode: 1, wantStderr: "anthropic/does-not-exist"},
-		{name: "missing -file", fileFlag: "none", wantCode: 1, wantStderr: "error:"},
+		{name: "missing -file", fileFlag: "none", wantCode: 1, wantStderr: "✗ models:"},
 		{name: "no cache file and no providers", wantCode: 1, wantStderr: "models.catalog.providers"},
 	}
 	for _, tt := range tests {
@@ -500,7 +500,7 @@ func TestModelsSyncPersistent500Exits1AndWritesNothing(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d, want 1", code)
 			}
-			if !strings.HasPrefix(stderr.String(), "error:") || !strings.Contains(stderr.String(), "500") || !strings.Contains(stderr.String(), path) {
+			if !strings.HasPrefix(stderr.String(), "✗ models sync:") || !strings.Contains(stderr.String(), "500") || !strings.Contains(stderr.String(), path) {
 				t.Errorf("stderr: %q", stderr.String())
 			}
 			if !bytes.Equal(mustRead(t, file), before) {

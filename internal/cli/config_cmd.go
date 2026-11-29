@@ -40,9 +40,7 @@ func (d Deps) runConfig(ctx context.Context, args []string) int {
 	case commandFeatures:
 		return d.runFeatures(ctx, rest)
 	default:
-		fmt.Fprintf(d.Stderr, "config: unknown subcommand %q (want show, list, init, edit, schema, features)\n\n", subcmd)
-		d.printHelp(d.Stderr, commandConfig, nil)
-		return exitUsage
+		return d.usageFail(commandConfig, fmt.Errorf("unknown subcommand %q (want show, list, init, edit, schema, features)", subcmd), commandConfig, nil)
 	}
 }
 
@@ -56,8 +54,7 @@ func (d Deps) runConfigShow(args []string) int {
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 
 	var out string
@@ -78,8 +75,7 @@ func (d Deps) runConfigShow(args []string) int {
 		out = configHeader(r) + string(b)
 	}
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "config show: %v\n", err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	fmt.Fprint(d.Stdout, out)
 	return exitOK
@@ -235,12 +231,10 @@ func (d Deps) runSchema(_ context.Context, args []string) int {
 	}
 	b, err := config.Schema()
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "config schema: %v\n", err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	if _, err := d.Stdout.Write(b); err != nil {
-		fmt.Fprintf(d.Stderr, "config schema: %v\n", err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	return exitOK
 }

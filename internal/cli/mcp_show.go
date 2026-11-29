@@ -321,8 +321,7 @@ func (d Deps) runMCPList(_ context.Context, args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 0 {
-		fmt.Fprintf(d.Stderr, "mcp list: unexpected argument %q\n", fs.Arg(0))
-		return exitUsage
+		return d.failCode("mcp list", fmt.Errorf("unexpected argument %q", fs.Arg(0)), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
@@ -379,8 +378,7 @@ func (d Deps) runMCPShow(_ context.Context, args []string) int {
 		return d.parseFailure(fs, err)
 	}
 	if fs.NArg() > 1 {
-		fmt.Fprintf(d.Stderr, "mcp show takes at most one server name, got %d\n", fs.NArg())
-		return exitUsage
+		return d.failCode("mcp show", fmt.Errorf("takes at most one server name, got %d", fs.NArg()), exitUsage)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {

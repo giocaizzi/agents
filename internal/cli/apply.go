@@ -22,8 +22,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	if findings := d.validate(r); finding.HasErrors(findings) {
 		return d.failFindings(findings, *asJSON)
@@ -36,14 +35,12 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 		fmt.Fprintf(d.Stderr, "note: %s\n", n)
 	}
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 
 	installState, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	in, ex := d.installInputs(r), d.Installer
 	in.Prune = in.Prune || *prune
@@ -55,7 +52,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	results, err := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: *dry}.Run(plan.Targets)
 	code := exitOK
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "apply: %v\n", err)
+		d.fail(fs.Name(), err)
 		code = exitFindings
 	}
 	for _, res := range results {

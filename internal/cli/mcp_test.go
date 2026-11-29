@@ -30,7 +30,7 @@ func TestRunMCP_SubcommandRouting(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("expected exit code 2, got %d", code)
 		}
-		if !strings.Contains(stderr.String(), "missing mcp subcommand") {
+		if !strings.Contains(stderr.String(), "✗ mcp: missing subcommand") {
 			t.Errorf("stderr mismatch: %q", stderr.String())
 		}
 	})
@@ -47,7 +47,7 @@ func TestRunMCP_SubcommandRouting(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("expected exit code 2, got %d", code)
 		}
-		if !strings.Contains(stderr.String(), "unknown mcp subcommand") {
+		if !strings.Contains(stderr.String(), "✗ mcp: unknown subcommand") {
 			t.Errorf("stderr mismatch: %q", stderr.String())
 		}
 	})
@@ -310,7 +310,7 @@ func TestRunMCPAdd_MissingArgs(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("expected exit code 2, got %d", code)
 	}
-	if !strings.Contains(stderr.String(), "mcp add requires <name> and <commandOrUrl>") {
+	if !strings.Contains(stderr.String(), "✗ mcp add: requires <name> and <commandOrUrl>") {
 		t.Errorf("stderr mismatch: %q", stderr.String())
 	}
 }

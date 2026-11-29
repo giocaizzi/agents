@@ -26,8 +26,7 @@ func (d Deps) runFeatures(_ context.Context, args []string) int {
 		for h := range strings.SplitSeq(*harnesses, ",") {
 			h = strings.TrimSpace(h)
 			if !config.Harness(h).Valid() {
-				fmt.Fprintf(d.Stderr, "config features: unknown harness %q\n", h)
-				return exitUsage
+				return d.failCode("config features", fmt.Errorf("unknown harness %q", h), exitUsage)
 			}
 			if !slices.Contains(ids, h) {
 				ids = append(ids, h)
