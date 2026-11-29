@@ -9,6 +9,7 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/giocaizzi/agents/internal/harnesscli"
 	"github.com/giocaizzi/agents/internal/term"
 )
 
@@ -22,6 +23,8 @@ type Deps struct {
 	Version string
 	// LookPath finds executables (default exec.LookPath).
 	LookPath func(string) (string, error)
+	// Installer executes harness CLI operations (default harnesscli.System).
+	Installer harnesscli.Executor
 	// Hostname names this machine (default os.Hostname).
 	Hostname func() (string, error)
 	// RunCommand runs an external command with the given streams (default
@@ -60,6 +63,9 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		fmt.Fprintln(d.Stderr, "agents: internal error: Deps.Getenv is nil")
 		return 2
 	}
+	if d.Installer == nil {
+		d.Installer = harnesscli.System{}
+	}
 
 	if len(args) == 0 {
 		d.printHelp(d.Stdout, "", nil)
@@ -85,6 +91,8 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		return d.runRender(ctx, rest)
 	case commandApply:
 		return d.runApply(ctx, rest)
+	case commandHarness:
+		return d.runHarness(ctx, rest)
 	case commandPrompt:
 		return d.runPrompt(ctx, rest)
 	case commandMCP:

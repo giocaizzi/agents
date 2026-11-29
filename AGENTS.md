@@ -1,6 +1,6 @@
 # agents
 
-Go CLI that writes the native files of every AI coding harness from one config file (`$XDG_CONFIG_HOME/agents/config.toml`). Users: [README.md](README.md). Design and reference: [docs/](docs/README.md).
+Go CLI that installs selected harness CLIs and writes the native files of every AI coding harness from one TOML or YAML config in `$XDG_CONFIG_HOME/agents`. Users: [README.md](README.md). Design and reference: [docs/](docs/README.md).
 
 ## Package map
 
@@ -8,6 +8,7 @@ Go CLI that writes the native files of every AI coding harness from one config f
 - `internal/config/`: the typed model (`model.go`, one field per key), layered loading (`load.go`), XDG directories (`dirs.go`), validation (`validate.go`) and the generated JSON Schema (`schema.go`, committed as `schema/config.schema.json`). Reference: [docs/config.md](docs/config.md).
 - `internal/feature/`: the feature registry, the single source of which key each harness supports (`table.go`); generates `docs/features.md`. Matrix: [docs/features.md](docs/features.md), details: [docs/parity.md](docs/parity.md).
 - `internal/harness/`: renders the resolved config into apply targets per harness (`claude.go`, `copilot.go`, ...), model tiers (`tiers.go`) and workspace MCP files.
+- `internal/harnesscli/`: CLI recipes, detection, install/remove planning and execution, and `install.json` ownership state. Generated method/path reference: [docs/install.md](docs/install.md); removal boundary: [docs/design.md](docs/design.md#install-state-only-removal).
 - `internal/apply/`: the engine that merges managed keys into live files, keeps the state manifest, diffs and refuses symlinks.
 - `internal/instructions/`: layered instruction templates (profile x harness cells).
 - `internal/cli/`: commands and the help tree (`help.go`). Procedures: [docs/cli.md](docs/cli.md).
@@ -27,6 +28,7 @@ Go CLI that writes the native files of every AI coding harness from one config f
 - **Adding a config key**: a field in `internal/config/model.go`, a row in `internal/feature/table.go` (a cell per harness: rendered, unsupported or planned), the renderer in `internal/harness/`, then regenerate: `go test ./internal/config -run TestSchemaDrift -update` (schema) and `go test ./internal/feature -run Drift -update` (`docs/features.md`). The completeness, coverage and drift tests fail otherwise. Never edit `docs/features.md` or `schema/config.schema.json` by hand.
 - **No project config.** Nothing reads an `agents.toml` from the working directory; do not add it back (trust: [docs/design.md](docs/design.md#project-config-is-not-read)).
 - **Deletion only through the manifest.** The apply engine removes only keys it recorded in its state manifest; see [docs/design.md](docs/design.md#manifest-only-deletion).
+- **Removal only through install state.** Remove harness CLIs only when `install.json` records an agents installation and ownership still holds. Never adopt or remove user-installed CLIs, follow links during removal, or delete harness config homes; see [docs/design.md](docs/design.md#install-state-only-removal).
 
 ## Make targets
 

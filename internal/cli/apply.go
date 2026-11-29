@@ -7,14 +7,16 @@ import (
 
 	"github.com/giocaizzi/agents/internal/apply"
 	"github.com/giocaizzi/agents/internal/finding"
+	"github.com/giocaizzi/agents/internal/harnesscli"
 	"github.com/giocaizzi/agents/internal/term"
 )
 
-// runApply writes every selected harness's native files.
-func (d Deps) runApply(_ context.Context, args []string) int {
+// runApply installs selected CLIs, writes native files, then prunes retired CLIs.
+func (d Deps) runApply(ctx context.Context, args []string) int {
 	fs := d.newFlags(commandApply)
 	cf := addConfigFlags(fs)
 	dry := fs.Bool("n", false, "dry run: print the diff and write nothing")
+	prune := fs.Bool(commandPrune, false, "remove agents-installed CLIs no longer selected")
 	if err := fs.Parse(args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -40,12 +42,28 @@ func (d Deps) runApply(_ context.Context, args []string) int {
 		return exitFindings
 	}
 
+	installState, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
+	if err != nil {
+		fmt.Fprintln(d.Stderr, err)
+		return exitFindings
+	}
+	in, ex := d.installInputs(r), d.Installer
+	in.Prune = in.Prune || *prune
+	actions, findings := harnesscli.PlanApply(in, harnesscli.Probe(ctx, ex, in, installState), installState)
+	code := d.printInstallFindings(findings)
+	code = max(code, d.runInstallActions(ctx, ex, in, installState, harnesscli.Phase(actions, false), *dry))
+
 	results, err := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: *dry}.Run(plan.Targets)
 	if err != nil {
 		fmt.Fprintf(d.Stderr, "apply: %v\n", err)
-		return exitFindings
+		code = exitFindings
 	}
 	st := term.NewStyle(d.Stdout, d.Getenv)
+	code = max(code, d.printApplyResults(results, *dry, st))
+	return max(code, d.runInstallActions(ctx, ex, in, installState, harnesscli.Phase(actions, true), *dry))
+}
+
+func (d Deps) printApplyResults(results []apply.Result, dry bool, st term.Style) int {
 	code := exitOK
 	for _, res := range results {
 		switch {
@@ -67,7 +85,7 @@ func (d Deps) runApply(_ context.Context, args []string) int {
 		if res.Status == apply.StatusRefused {
 			code = exitFindings
 		}
-		if *dry && res.Diff != "" {
+		if dry && res.Diff != "" {
 			fmt.Fprintln(d.Stdout, res.Diff)
 		}
 	}
