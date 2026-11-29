@@ -1,0 +1,78 @@
+//go:build windows
+
+package harnesscli
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+	"unsafe"
+
+	"golang.org/x/sys/windows"
+	"golang.org/x/sys/windows/registry"
+)
+
+const userEnvKey = `Environment`
+
+// readUserPath returns the entries of HKCU\Environment\Path (empty when unset).
+func readUserPath() ([]string, error) {
+	k, err := registry.OpenKey(registry.CURRENT_USER, userEnvKey, registry.QUERY_VALUE)
+	if err != nil {
+		return nil, fmt.Errorf("open HKCU\\%s: %w", userEnvKey, err)
+	}
+	defer func() { _ = k.Close() }()
+	val, _, err := k.GetStringValue("Path")
+	if errors.Is(err, registry.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read user Path: %w", err)
+	}
+	var out []string
+	for e := range strings.SplitSeq(val, ";") {
+		if e != "" {
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+// writeUserPath replaces HKCU\Environment\Path, keeping an expandable value
+// expandable, then tells running programs the environment changed.
+func writeUserPath(entries []string) error {
+	k, err := registry.OpenKey(registry.CURRENT_USER, userEnvKey, registry.QUERY_VALUE|registry.SET_VALUE)
+	if err != nil {
+		return fmt.Errorf("open HKCU\\%s: %w", userEnvKey, err)
+	}
+	defer func() { _ = k.Close() }()
+	val := strings.Join(entries, ";")
+	_, typ, err := k.GetStringValue("Path")
+	if err != nil && !errors.Is(err, registry.ErrNotExist) {
+		return fmt.Errorf("read user Path: %w", err)
+	}
+	if err == nil && typ == registry.SZ {
+		err = k.SetStringValue("Path", val)
+	} else {
+		err = k.SetExpandStringValue("Path", val)
+	}
+	if err != nil {
+		return fmt.Errorf("write user Path: %w", err)
+	}
+	broadcastEnvChange()
+	return nil
+}
+
+// broadcastEnvChange sends WM_SETTINGCHANGE so new processes see the change.
+func broadcastEnvChange() {
+	const (
+		hwndBroadcast   = 0xffff
+		wmSettingChange = 0x001a
+		smtoAbortIfHung = 0x0002
+	)
+	proc := windows.NewLazySystemDLL("user32.dll").NewProc("SendMessageTimeoutW")
+	env, err := windows.UTF16PtrFromString("Environment")
+	if err != nil {
+		return
+	}
+	_, _, _ = proc.Call(hwndBroadcast, wmSettingChange, 0, uintptr(unsafe.Pointer(env)), smtoAbortIfHung, 5000, 0)
+}
