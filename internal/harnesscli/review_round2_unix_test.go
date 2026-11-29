@@ -22,7 +22,9 @@ func TestRound2FingerprintRejectsFIFO(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestRound2FingerprintRejectsFIFO$")
-	cmd.Env = append(os.Environ(), "AGENTS_REVIEW_FIFO_CHILD=1")
+	// The race runtime otherwise sleeps for one second at exit, which would
+	// consume this child's entire deadline even after successful FIFO rejection.
+	cmd.Env = append(os.Environ(), "AGENTS_REVIEW_FIFO_CHILD=1", "GORACE="+os.Getenv("GORACE")+" atexit_sleep_ms=0")
 	out, err := cmd.CombinedOutput()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		t.Fatal("fingerprint blocks opening a FIFO; every ownership probe hangs instead of reporting drift")
