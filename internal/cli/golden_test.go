@@ -53,7 +53,7 @@ var (
 		"mcp sync": "U4", "mcp add": "U4",
 		"models": "U2", "models tiers": "U2", "models sync": "U2",
 		"plugins": "U5", "plugins list": "U5", "plugins update": "U5", "plugins prune": "U5",
-		"usage": "U1", "doctor": "U7", "version": "U6",
+		"usage": "U1", "version": "U6",
 	}
 	screenRaw = map[string]string{
 		"config schema": "raw JSON schema by design",

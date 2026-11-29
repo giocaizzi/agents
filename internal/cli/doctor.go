@@ -2,7 +2,6 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -140,17 +139,9 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 
 // writeDoctorJSON writes {"findings": [...]}, an empty list as [].
 func writeDoctorJSON(w io.Writer, findings []doctor.Finding) error {
-	if findings == nil {
-		findings = []doctor.Finding{}
-	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(struct {
+	return writeJSON(w, struct {
 		Findings []doctor.Finding `json:"findings"`
-	}{findings}); err != nil {
-		return fmt.Errorf("encode findings: %w", err)
-	}
-	return nil
+	}{nonNil(findings)})
 }
 
 // snapshotHarnesses is the union of the snapshots' harnesses.
