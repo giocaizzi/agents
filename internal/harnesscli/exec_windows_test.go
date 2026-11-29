@@ -22,6 +22,9 @@ var userPathMu sync.Mutex
 // before snapshotUserPath so the restore runs while the lock is still held.
 func lockUserPath(t *testing.T) {
 	t.Helper()
+	if os.Getenv("CI") == "" {
+		t.Skip("rewrites the real HKCU user Path and restores it afterwards: runs only on CI (set CI=1 to run it locally)")
+	}
 	userPathMu.Lock()
 	t.Cleanup(userPathMu.Unlock)
 }
