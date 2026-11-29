@@ -165,7 +165,7 @@ url = "https://docs.example.com/mcp"
 
 [mcp.workspaces.ops.servers.crm]
 url = "https://crm.example.com/mcp"
-oauth = { client_id = "c", public_client = true }
+oauth = { client_id = "client-id-1", public_client = true }
 `)
 	return m, ws, cfg
 }
