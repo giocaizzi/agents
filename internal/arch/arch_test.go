@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -166,6 +167,9 @@ func TestJSONFlagsAreDocumented(t *testing.T) {
 	t.Parallel()
 	root := moduleRoot(t)
 	bin := filepath.Join(t.TempDir(), "agents")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, "./cmd/agents")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
