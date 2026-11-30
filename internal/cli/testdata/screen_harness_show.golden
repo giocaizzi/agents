@@ -1,0 +1,10 @@
+agents harness show   claude, pi
+
+  Harness
+    none
+
+  Install
+    enabled        true   default
+    method.claude  "npm"  <cfg>/cfg.toml
+    method.pi      "bun"  <cfg>/cfg.toml
+    prune          true   <cfg>/cfg.toml

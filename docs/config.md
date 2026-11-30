@@ -54,7 +54,7 @@ YAML rules:
 - A mapping value of `null` (also `~` or an empty value) is unset, not a request to erase a value inherited from another layer. Null list elements are rejected. Use `[]` for an explicitly empty list.
 - Quote versions, model identifiers that look numeric, and dates when a string is intended: `"1.0"`, `"2026-11-29"`. An unquoted date is rejected; a numeric value is not a string.
 - Use `true` and `false` for booleans. `yes` and `on` are strings, not booleans.
-- Both formats use `#` comments. Apart from creating a starter, agents never rewrites your config. `config show` remains resolved TOML (or JSON with `-json`), not a format converter; its `# files:` header still names the input files.
+- Both formats use `#` comments. Apart from creating a starter and a confirmed `doctor -fix` (one key per fix, comments kept), agents never rewrites your config; `config edit` only launches your editor. `config show` remains resolved TOML (or JSON with `-json`), not a format converter; its `# files:` header still names the input files.
 
 ## Precedence
 
@@ -87,7 +87,7 @@ Paths expand a leading `~`, `~/` or `~\` (the Windows form works on every OS) to
 
 Where secrets can land:
 
-- **User-level files** (`~/.claude.json`, `~/.codex/config.toml`, ...) receive expanded values. A new file is created with mode `0600`; the mode of an existing file is kept. Diffs print every expanded secret as `redacted`.
+- **User-level files** (`~/.claude.json`, `~/.codex/config.toml`, ...) receive expanded values. A new file is created with mode `0600`; an existing file keeps its mode unless it receives a secret (an expanded value, or a literal one at the positions below), which tightens it to `0600`. Diffs, `render` and `-json` documents print every expanded secret as `redacted`. A diff marks a secret `«redacted»` when it is unchanged or on its old side when it changed, `«redacted, changed»` on the new side of a changed one (a rotation shows its key and no value) and `«removed»` when its key was dropped from the config. Literal secret values written in the config are redacted the same way, by key position (only the value at that key): the `env` and `headers` values and the `oauth.client_id` of every MCP server, global (`mcp.servers.<name>`) and workspace (`mcp.workspaces.<ws>.servers.<name>`), and the same values read from a `.mcp.json` by `mcp sync`. Redaction works on the parsed values, never on the printed text, and rewrites only four things: the value at a secret position (always, whatever its length); a secret of at least 8 characters inside the items of a server's `args` and inside its URL (`url`, `httpUrl`, `serverUrl`), in `apply -n`, `render`, `mcp sync -n`, `mcp list` and `mcp show`, text and `-json`; and an expanded `${VAR}` value inside any string value of a diff or `render`, whatever its length; and a known secret held in a comment or written as a number or other non-string scalar, in a diff. Keys, commands, server names and paths are never rewritten, so a secret such as `production` stays visible there; a literal secret shorter than 8 characters is masked only at its position. The old value of a rotated or removed secret is masked the same way. A short expanded value (under 8 characters) is also masked wherever the same value appears as a whole string or number, so a value such as `1` can mask an unrelated `1` in the same diff. In TOML output the quote style of a mark that replaces part of a string (`'` or `"`) can hint that the secret contained a quote, a newline or a control character. The files on disk still hold the real values. `agents config show` (all forms) prints the config as written, so it shows literal values unredacted.
 - **Workspace files** (`agents mcp sync` and `mcp.workspaces`: `.mcp.json`, `.codex/config.toml`, `.pi/mcp.json`, `.omp/mcp.json`, `opencode.json`, `.agents/mcp_config.json`) usually get committed, so they never hold an expanded value. A `${VAR}` stays a reference where the harness expands it itself (Claude Code, Copilot CLI, VS Code in `.mcp.json` and oh-my-pi in `.omp/mcp.json`; opencode as `{env:VAR}`); for Codex, pi and Antigravity, which do not expand references in a project file, the server is skipped with a warning. A workspace with `expand_env = true` is the opt-in exception (see [MCP](#mcp)).
 - OAuth client secrets have no config key: they live only in the harness's own keyring.
 
@@ -194,7 +194,7 @@ Catalog (`models.catalog`), used by `agents models` and `agents doctor`:
 
 ### Model tiers
 
-A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
+A tier names one native model id per harness. `models.default` names the tier of each harness's main session model; `models.assign` maps agent ids (`<plugin>:<agent>`, globs allowed) to tiers. A harness without an id for a tier keeps its plugin or session default: model ids are never translated between harnesses. Typed harness keys (`harness.codex.model`, `harness.pi.default_model`, `harness.omp.default_model`, `harness.omp.model_roles.default`) win over the default tier. `agents models tiers` prints the effective result; `agents check` reports an unknown tier as an error. How tiers reach each harness is in [parity.md](parity.md#models); the ownership split is in [design.md](design.md#model-ownership-split).
 
 ## `[context]`, `[ui]`, `[notifications]`, `[voice]`
 
@@ -306,8 +306,21 @@ One table per harness. `instructions` (array of layer names) exists on all; `set
 | `harness.copilot`, `harness.vscode` | none besides `settings` and `instructions` |
 | `harness.codex` | `model`, `model_reasoning_effort`, `approval_policy`, `sandbox_mode` |
 | `harness.pi` | `default_provider`, `default_model`, `default_thinking_level`, `packages` (extra pi packages) |
-| `harness.omp` | `default_model`, `default_thinking_level`, `extensions` (extra oh-my-pi extensions, merged as a union) |
+| `harness.omp` | `default_model`, `default_thinking_level`, `model_roles` (model per oh-my-pi role, below), `extensions` (extra oh-my-pi extensions, merged as a union) |
 | `harness.antigravity` | `agent_mode`, `tool_permission`, `enable_terminal_sandbox`, `allow_non_workspace_access`, `allow` |
+
+`harness.omp.model_roles` maps an oh-my-pi model role to a selector `provider/id`, with an optional thinking suffix `:level` (`acme/small-1:low`). The known roles are `default`, `smol`, `slow`, `vision`, `plan`, `commit`, `tiny`, `memory`, `task`, `advisor`, `widget`, `image`, `web`, `speech`, `dictation` and `judge` (oh-my-pi v19.3.0); an unknown role or an empty selector is a validation error. Only the roles you set are written, into `modelRoles` of `config.yml` next to `default`. The `default` role is the session model: it is written from `model_roles.default`, else `default_model`, else the default tier, so the typed keys win over the tier. Setting both `model_roles.default` and `default_model` to different values is a validation error; set one of them.
+
+```toml
+[harness.omp]
+default_model = "acme/large-9"
+
+[harness.omp.model_roles]
+smol = "acme/small-1:low"
+commit = "acme/small-1"
+```
+
+Setting `smol` or `commit` changes what oh-my-pi uses today: while unset they inherit `default` (`smol` and `slow` inherit a configured `default`; `commit` resolves `commit`, then `smol`, then the chat roles starting with `default`; `tiny`, `memory` and `widget` follow `smol`, and `advisor` follows a configured `slow` only). For the other roles oh-my-pi applies its own default. `agents harness show omp`, `agents models show` and `agents doctor` list each role with its value and origin, or what it falls back to when unset.
 
 ## `[os.<goos>]` and `[profiles.<name>]`
 

@@ -2,14 +2,14 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"maps"
 	"slices"
-	"text/tabwriter"
 
 	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/harness"
+	"github.com/giocaizzi/agents/internal/term"
 )
 
 // How an agent's model reaches a harness.
@@ -53,21 +53,17 @@ func (d Deps) runModelsTiers(_ context.Context, args []string) int {
 	fs := d.newFlags(commandModels + " " + commandTiers)
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "models tiers: %v\n", err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 	rep := buildTiersReport(r, d.harnessEnv(r).Agents)
 	if *asJSON {
-		enc := json.NewEncoder(d.Stdout)
-		enc.SetIndent("", "  ")
-		if err := enc.Encode(rep); err != nil {
-			fmt.Fprintf(d.Stderr, "models tiers: %v\n", err)
-			return exitFindings
+		if err := writeJSON(d.Stdout, rep); err != nil {
+			return d.fail(fs.Name(), err)
 		}
 		return exitOK
 	}
@@ -79,7 +75,7 @@ func (d Deps) runModelsTiers(_ context.Context, args []string) int {
 func buildTiersReport(r *config.Resolved, agents []string) tiersReport {
 	c := &r.Config
 	selected := harness.Selected(r.Harnesses)
-	rep := tiersReport{Default: c.Models.Default, Tiers: []tierRow{}, Agents: []agentRow{}}
+	rep := tiersReport{Harnesses: []string{}, Default: c.Models.Default, Tiers: []tierRow{}, Agents: []agentRow{}}
 	for _, h := range selected {
 		rep.Harnesses = append(rep.Harnesses, string(h))
 	}
@@ -136,43 +132,56 @@ func orDash(s string) string {
 	return s
 }
 
-// printTiers writes the report as two tables.
+// printTiers writes the report: a heading, the tier matrix, then the agents.
 func printTiers(d Deps, rep tiersReport) {
-	w := tabwriter.NewWriter(d.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprint(w, "TIER")
-	for _, h := range rep.Harnesses {
-		fmt.Fprintf(w, "\t%s", h)
-	}
-	fmt.Fprintln(w)
-	for _, t := range rep.Tiers {
-		fmt.Fprint(w, t.Name)
-		for _, h := range rep.Harnesses {
-			fmt.Fprintf(w, "\t%s", t.Models[h])
-		}
-		fmt.Fprintln(w)
-	}
-	if len(rep.Agents) > 0 {
-		fmt.Fprintln(w)
-		fmt.Fprint(w, "AGENT\tTIER")
-		for _, h := range rep.Harnesses {
-			fmt.Fprintf(w, "\t%s", h)
-		}
-		fmt.Fprintln(w)
-		for _, a := range rep.Agents {
-			fmt.Fprintf(w, "%s\t%s", a.Agent, a.Tier)
+	st := term.NewStyle(d.Stdout, d.Getenv)
+	st.Heading(d.Stdout, "models tiers", "model per tier and agent", "")
+
+	st.Section(d.Stdout, "Tiers")
+	if len(rep.Tiers) == 0 {
+		fmt.Fprint(d.Stdout, "  ")
+		st.Empty(d.Stdout, "")
+	} else {
+		header := append([]string{"TIER"}, rep.Harnesses...)
+		rows := make([][]string, 0, len(rep.Tiers))
+		for _, t := range rep.Tiers {
+			row := append(make([]string, 0, 1+len(rep.Harnesses)), st.M+t.Name+st.O)
 			for _, h := range rep.Harnesses {
-				e := a.Effects[h]
-				switch e.Mode {
-				case modeAssigned:
-					fmt.Fprintf(w, "\t%s", e.Model)
-				case modeSession:
-					fmt.Fprintf(w, "\t%s (%s)", e.Model, e.Mode)
-				default:
-					fmt.Fprintf(w, "\t%s", e.Mode)
-				}
+				row = append(row, t.Models[h])
 			}
-			fmt.Fprintln(w)
+			rows = append(rows, row)
 		}
+		tiersTable(d.Stdout, st, header, rows)
 	}
-	_ = w.Flush()
+	if len(rep.Agents) == 0 {
+		return
+	}
+
+	fmt.Fprintln(d.Stdout)
+	st.Section(d.Stdout, "Agents")
+	header := append([]string{"AGENT", "TIER"}, rep.Harnesses...)
+	rows := make([][]string, 0, len(rep.Agents))
+	for _, a := range rep.Agents {
+		row := []string{st.M + sanitize(a.Agent) + st.O, st.M + a.Tier + st.O}
+		for _, h := range rep.Harnesses {
+			e := a.Effects[h]
+			switch e.Mode {
+			case modeAssigned:
+				row = append(row, e.Model)
+			case modeSession:
+				row = append(row, e.Model+" "+st.D+"("+e.Mode+")"+st.O)
+			case modeUnsupported:
+				row = append(row, st.D+e.Mode+st.O)
+			default:
+				row = append(row, e.Mode)
+			}
+		}
+		rows = append(rows, row)
+	}
+	tiersTable(d.Stdout, st, header, rows)
+}
+
+// tiersTable writes a table two spaces deeper than its section title.
+func tiersTable(w io.Writer, st term.Style, header []string, rows [][]string) {
+	indent(w, func(w io.Writer) { st.Table(w, header, rows) })
 }

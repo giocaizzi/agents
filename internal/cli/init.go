@@ -84,20 +84,18 @@ func (d Deps) runInit(_ context.Context, args []string) int {
 	flags.Lookup("format").Usage = "starter file format: toml or yaml (.yaml or .yml paths imply yaml)"
 	force := flags.Bool("force", false, "overwrite an existing config file")
 	printOnly := flags.Bool("print", false, "write the starter file to stdout and touch nothing")
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
 	}
 	st := term.NewStyle(d.Stdout, d.Getenv)
 
 	target, format, err := d.initTarget(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitUsage
+		return d.failCode(flags.Name(), err, exitUsage)
 	}
 	if !*printOnly {
 		if conflictErr := initConflict(target); conflictErr != nil {
-			fmt.Fprintln(d.Stderr, conflictErr)
-			return exitFindings
+			return d.fail(flags.Name(), conflictErr)
 		}
 	}
 
@@ -110,8 +108,7 @@ func (d Deps) runInit(_ context.Context, args []string) int {
 
 	hs, err := d.detectHarnesses(target)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "%s%v%s\n", st.R, err, st.O)
-		return exitFindings
+		return d.fail(flags.Name(), err)
 	}
 	content := starterContent(hs, format)
 	if *printOnly {
@@ -120,15 +117,22 @@ func (d Deps) runInit(_ context.Context, args []string) int {
 	}
 
 	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		fmt.Fprintf(d.Stderr, "%screate directory: %v%s\n", st.R, err, st.O)
-		return exitFindings
+		return d.fail(flags.Name(), fmt.Errorf("create directory: %w", err))
 	}
 	if err := os.WriteFile(target, []byte(content), 0o600); err != nil {
-		fmt.Fprintf(d.Stderr, "%swrite %s: %v%s\n", st.R, target, err, st.O)
-		return exitFindings
+		return d.fail(flags.Name(), fmt.Errorf("write %s: %w", target, err))
 	}
-	fmt.Fprintf(d.Stdout, "%s✓%s Detected harnesses: %s%s%s\n", st.B, st.O, st.M, strings.Join(hs, ", "), st.O)
-	fmt.Fprintf(d.Stdout, "%s✓%s Wrote %s%s%s\n", st.B, st.O, st.M, target, st.O)
+	st.Heading(d.Stdout, "config init", "wrote the starter config", "")
+	harnesses := strings.Join(hs, ", ")
+	if harnesses == "" {
+		harnesses = "none detected"
+	}
+	st.KV(d.Stdout, [][2]string{
+		{"config", st.M + sanitize(target) + st.O},
+		{"harnesses", st.M + sanitize(harnesses) + st.O},
+		{"format", format},
+	})
+	fmt.Fprintf(d.Stdout, "\n  %snext: agents check%s\n", st.C, st.O)
 	return exitOK
 }
 

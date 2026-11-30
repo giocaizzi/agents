@@ -658,6 +658,20 @@ func TestValidate(t *testing.T) {
 		}, "profiles.dev.install.method.omp"},
 		{"bad telemetry harness", func(c *config.Config) { c.Telemetry.Harnesses = []config.Harness{"emacs"} }, `unknown harness "emacs"`},
 		{"bad plugin harness", func(c *config.Config) { c.Plugins.Enabled = map[string][]config.Harness{"p": {"emacs"}} }, "plugins.enabled.p"},
+		{"omp roles valid", func(c *config.Config) {
+			c.Harness.OMP.ModelRoles = map[string]string{"smol": "acme/small-1:low", "default": "acme/large-9"}
+			c.Harness.OMP.DefaultModel = "acme/large-9"
+		}, ""},
+		{"omp role unknown", func(c *config.Config) {
+			c.Harness.OMP.ModelRoles = map[string]string{"cheap": "acme/small-1"}
+		}, "harness.omp.model_roles.cheap"},
+		{"omp role empty", func(c *config.Config) {
+			c.Harness.OMP.ModelRoles = map[string]string{"smol": " "}
+		}, "harness.omp.model_roles.smol"},
+		{"omp default conflict", func(c *config.Config) {
+			c.Harness.OMP.ModelRoles = map[string]string{"default": "acme/large-9"}
+			c.Harness.OMP.DefaultModel = "acme/large-8"
+		}, "conflicts with harness.omp.default_model"},
 		{"profile missing", func(c *config.Config) { c.Profile = "ghost" }, "ghost"},
 		{"profile declared", func(c *config.Config) {
 			c.Profile = "dev"

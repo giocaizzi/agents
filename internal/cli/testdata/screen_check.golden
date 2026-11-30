@@ -1,0 +1,9 @@
+agents check — <tmp>/config.toml
+
+  Errors
+    ✗ models.default  tier "missing" is not declared under models.tiers
+
+  Notes
+    i render  autonomy.sandbox_mode = "read-only": Claude Code has only an on/off sandbox (sandbox.enabled), so read-only is approximated by the sandbox being on
+
+  0 ok · 0 warnings · 1 error

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -29,7 +30,7 @@ func TestRunMCP_SubcommandRouting(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("expected exit code 2, got %d", code)
 		}
-		if !strings.Contains(stderr.String(), "missing mcp subcommand") {
+		if !strings.Contains(stderr.String(), "✗ mcp: missing subcommand") {
 			t.Errorf("stderr mismatch: %q", stderr.String())
 		}
 	})
@@ -46,7 +47,7 @@ func TestRunMCP_SubcommandRouting(t *testing.T) {
 		if code != 2 {
 			t.Fatalf("expected exit code 2, got %d", code)
 		}
-		if !strings.Contains(stderr.String(), "unknown mcp subcommand") {
+		if !strings.Contains(stderr.String(), "✗ mcp: unknown subcommand") {
 			t.Errorf("stderr mismatch: %q", stderr.String())
 		}
 	})
@@ -164,7 +165,7 @@ url = "https://docs.example.com/mcp"
 
 [mcp.workspaces.ops.servers.crm]
 url = "https://crm.example.com/mcp"
-oauth = { client_id = "c", public_client = true }
+oauth = { client_id = "client-id-1", public_client = true }
 `)
 	return m, ws, cfg
 }
@@ -176,8 +177,42 @@ func TestRunMCPSync_FromConfigDryRun(t *testing.T) {
 
 	m, ws, cfg := configWorkspace(t)
 	m.mustRun(t, "claude,codex,opencode", "sync", "-n", "-file", cfg)
-	contains(t, "stdout", m.stdout.String(), "create "+filepath.Join(ws, ".mcp.json"))
+	contains(t, "stdout", m.stdout.String(), "created   "+filepath.Join(ws, ".mcp.json"))
 	contains(t, "stdout", m.stdout.String(), "https://docs.example.com/mcp")
+	for _, f := range workspaceFiles {
+		if exists(filepath.Join(ws, f)) {
+			t.Errorf("%s written by a dry run", f)
+		}
+	}
+}
+
+func TestRunMCPSync_JSON(t *testing.T) {
+	t.Parallel()
+
+	m, ws, cfg := configWorkspace(t)
+	m.mustRun(t, "claude,codex,opencode", "sync", "-n", "-json", "-file", cfg)
+	var doc struct {
+		SchemaVersion int  `json:"schema_version"`
+		DryRun        bool `json:"dry_run"`
+		Targets       []struct {
+			Path   string `json:"path"`
+			Status string `json:"status"`
+			Diff   string `json:"diff"`
+		} `json:"targets"`
+		Install []any `json:"install"`
+	}
+	if !json.Valid(m.stdout.Bytes()) {
+		t.Fatalf("stdout is not one JSON document:\n%s", m.stdout.String())
+	}
+	if err := json.Unmarshal(m.stdout.Bytes(), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.SchemaVersion != 1 || !doc.DryRun || len(doc.Targets) != len(workspaceFiles) || doc.Install == nil || len(doc.Install) != 0 {
+		t.Fatalf("doc = %+v", doc)
+	}
+	if doc.Targets[0].Path != filepath.Join(ws, ".mcp.json") || doc.Targets[0].Status != "create" || doc.Targets[0].Diff == "" {
+		t.Errorf("first target = %+v", doc.Targets[0])
+	}
 	for _, f := range workspaceFiles {
 		if exists(filepath.Join(ws, f)) {
 			t.Errorf("%s written by a dry run", f)
@@ -193,7 +228,7 @@ func TestRunMCPSync_FromConfigIdempotent(t *testing.T) {
 	existsAll(t, ws, workspaceFiles...)
 
 	m.mustRun(t, "claude,codex,opencode", "sync", "-file", cfg)
-	if got := strings.Count(m.stdout.String(), "unchanged "); got != len(workspaceFiles) {
+	if got := strings.Count(m.stdout.String(), "= unchanged "); got != len(workspaceFiles) {
 		t.Errorf("unchanged lines = %d, want %d: %q", got, len(workspaceFiles), m.stdout.String())
 	}
 }
@@ -275,7 +310,7 @@ func TestRunMCPAdd_MissingArgs(t *testing.T) {
 	if code != 2 {
 		t.Fatalf("expected exit code 2, got %d", code)
 	}
-	if !strings.Contains(stderr.String(), "mcp add requires <name> and <commandOrUrl>") {
+	if !strings.Contains(stderr.String(), "✗ mcp add: requires <name> and <commandOrUrl>") {
 		t.Errorf("stderr mismatch: %q", stderr.String())
 	}
 }
@@ -310,7 +345,7 @@ func TestRunMCPAdd_ThenSync(t *testing.T) {
 					t.Errorf("%s not written", rel)
 				}
 			}
-			if !strings.Contains(m.stdout.String(), "create "+filepath.Join(dir, mcpsync.CodexTargetRelPath)) {
+			if !strings.Contains(m.stdout.String(), "created   "+filepath.Join(dir, mcpsync.CodexTargetRelPath)) {
 				t.Errorf("stdout lacks the create line: %q", m.stdout.String())
 			}
 		})

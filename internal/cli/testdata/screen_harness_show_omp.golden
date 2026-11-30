@@ -1,0 +1,38 @@
+agents harness show — omp
+
+  Config
+    harness.omp.default_model     "acme/large-9"      <cfg>/cfg.toml
+    harness.omp.model_roles.smol  "acme/small-1:low"  <cfg>/cfg.toml
+    install.enabled               true                default
+
+  CLI
+    provider         mixed (1 provider)
+    selected         yes
+    source           missing
+    version          —
+    method           native
+    recorded method  —
+    path             —
+
+  Native files
+    PATH                              FORMAT  MANAGED_KEYS
+    /home/acme/.omp/agent/config.yml  yaml    1
+
+  OMP roles
+    ROLE       VALUE             ORIGIN     FALLS BACK TO                    NOTE
+    default    acme/large-9      typed key  root
+    smol       acme/small-1:low  typed key
+    slow       unset                        default, else OMP built-in list
+    vision     unset                        OMP default                      not verified
+    plan       unset                        OMP default                      not verified
+    commit     unset                        smol, then default
+    tiny       unset                        smol
+    memory     unset                        tiny, then the smol list
+    task       unset                        OMP default                      not verified
+    advisor    unset                        slow                             configured slow only, never the active model
+    widget     unset                        like smol
+    image      unset                        OMP built-in model-kind default
+    web        unset                        OMP built-in model-kind default
+    speech     unset                        OMP built-in model-kind default
+    dictation  unset                        OMP built-in model-kind default
+    judge      unset                        OMP built-in model-kind default

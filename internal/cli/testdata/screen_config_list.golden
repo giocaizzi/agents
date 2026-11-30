@@ -1,0 +1,14 @@
+agents config list — layers
+
+  Layers
+    LAYER                                  KIND     KEYS
+    /home/acme/.config/agents/config.toml  file     7
+    os linux                               os       1
+    profile work                           profile  2
+    env AGENTS_PROFILE                     env      1
+    flag -harnesses                        flag     1
+
+  Profiles
+    PROFILE  SELECTED
+    home     –
+    work     ✓

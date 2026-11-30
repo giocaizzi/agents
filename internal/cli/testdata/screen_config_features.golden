@@ -1,0 +1,79 @@
+agents config features
+
+  KEY                                          claude   codex
+  instructions                                 ✓        ✓
+  models.default                               ✓        ✓
+  models.tiers                                 ✓        ✓
+  models.assign                                -        -
+  models.default_effort_level                  ✓        ✓
+  models.show_thinking_summaries               ✓        planned
+  autonomy.execution_mode                      ✓        ✓
+  autonomy.sandbox_mode                        ✓        ✓
+  autonomy.allow_non_workspace_access          planned  -
+  autonomy.subagent_depth                      -        -
+  autonomy.allow_subagent_invocations          -        -
+  autonomy.ask_timeout                         ✓        -
+  permissions.allow_commands                   ✓        ✓
+  permissions.allowed_urls                     ✓        -
+  permissions.allow_command_patterns           ✓        ✓
+  permissions.deny_read                        ✓        -
+  permissions.deny_write                       ✓        -
+  permissions.deny_command_patterns            ✓        ✓
+  permissions.deny_command_exact               ✓        ✓
+  permissions.deny_command_prefixes            ✓        ✓
+  permissions.ask_command_prefixes             ✓        ✓
+  permissions.allowed_mcp                      ✓        -
+  permissions.reasons                          -        ✓
+  context.auto_compact                         ✓        -
+  context.auto_compact_window                  ✓        -
+  context.prompt_cache_ttl                     ✓        -
+  context.subagent_prompt_cache_ttl            ✓        -
+  context.max_turn_tokens                      -        -
+  context.max_tokens                           ✓        -
+  ui.theme                                     ✓        planned
+  ui.tui_mode                                  ✓        -
+  ui.view_mode                                 ✓        -
+  ui.output_style                              ✓        -
+  ui.show_turn_duration                        ✓        -
+  ui.progress_bar                              ✓        -
+  ui.time_format                               ✓        -
+  notifications.terminal_bell                  ✓        ✓
+  voice.enabled                                ✓        -
+  voice.mode                                   ✓        -
+  voice.auto_submit                            ✓        -
+  voice.language                               ✓        -
+  telemetry.enabled                            ✓        ✓
+  telemetry.harnesses                          ✓        ✓
+  telemetry.endpoint                           ✓        ✓
+  telemetry.protocol                           ✓        ✓
+  telemetry.temporality                        ✓        -
+  telemetry.log_tool_details                   ✓        -
+  telemetry.log_tool_content                   ✓        planned
+  telemetry.service_namespace                  ✓        -
+  telemetry.attributes                         ✓        ✓
+  telemetry.services                           ✓        -
+  lsp.enabled                                  ✓        -
+  lsp.servers                                  ✓        -
+  lsp.servers.*.filetypes                      -        -
+  lsp.servers.*.format                         -        -
+  plugins.registry                             ✓        planned
+  plugins.enabled                              ✓        ✓
+  plugins.disabled                             ✓        ✓
+  mcp.servers                                  ✓        ✓
+  mcp.servers.*.oauth.callback_port            ✓        ✓
+  mcp.servers.*.oauth.public_client            -        -
+  mcp.workspaces                               ✓        ✓
+  mcp.workspaces.*.expand_env                  ✓        ✓
+  harness.claude.settings                      ✓
+  harness.codex.settings                                ✓
+  harness.claude.default_mode                  ✓
+  harness.claude.skip_auto_permission_prompt   ✓
+  harness.claude.cleanup_period_days           ✓
+  harness.claude.disable_claude_ai_connectors  ✓
+  harness.claude.allow                         ✓
+  harness.codex.model                                   ✓
+  harness.codex.model_reasoning_effort                  ✓
+  harness.codex.approval_policy                         ✓
+  harness.codex.sandbox_mode                            ✓
+
+  ✓ written   - no native setting   planned: the harness has one, agents does not write it yet

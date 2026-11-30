@@ -1,0 +1,7 @@
+agents mcp list — servers
+
+  NAME  SCOPE  TRANSPORT  COMMAND OR URL  HARNESSES  WORKSPACE
+  docs  global  http  https://mcp.example.com/mcp  claude,codex  —
+  shared  global  stdio  npx -y example-server  claude,codex  —
+  shared  app  stdio  example-local  claude,codex  /ws/app
+  fromfile  app  stdio  file-server  claude,codex  /ws/app

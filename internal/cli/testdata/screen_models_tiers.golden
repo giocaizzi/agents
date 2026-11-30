@@ -1,0 +1,13 @@
+agents models tiers — model per tier and agent
+
+  Tiers
+    TIER   claude  copilot   codex
+    cheap  haiku   gpt-mini  gpt-mini-x
+    main   opus    gpt-big   -
+
+  Agents
+    AGENT               TIER   claude                copilot                  codex
+    (session)           main   opus (session model)  gpt-big (session model)  plugin default
+    dev-tools:reviewer  main   unsupported           gpt-big                  plugin default
+    dev-tools:scout     cheap  unsupported           gpt-mini                 unsupported
+    ghost:none          cheap  unsupported           gpt-mini                 unsupported

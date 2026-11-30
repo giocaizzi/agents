@@ -2,8 +2,8 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,20 +21,38 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	live := fs.Bool("live", false, "also report native files that differ from what apply would write")
 	asJSON := fs.Bool("json", false, "print JSON")
 	verbose := fs.Bool("v", false, "explain why a harness ignores a key (always on with -json)")
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
 	r, err := d.loadConfig(cf)
 	if err != nil {
-		fmt.Fprintln(d.Stderr, err)
-		return exitFindings
+		return d.fail(fs.Name(), err)
 	}
 
+	findings := d.checkFindings(ctx, r, *verbose || *asJSON, *live)
+
+	if *asJSON {
+		if err := writeFindingsJSON(d, findings); err != nil {
+			return d.fail(fs.Name(), err)
+		}
+	} else {
+		renderFindings(d.Stdout, term.NewStyle(d.Stdout, d.Getenv), findings, commandCheck, configSubtitle(r), "config ok", 0)
+	}
+	if finding.HasErrors(findings) {
+		return exitFindings
+	}
+	return exitOK
+}
+
+// checkFindings is the validation shared by check and config edit: config,
+// install, plugins, models, features and the render plan, plus the native
+// files that differ when live is set. Sorted.
+func (d Deps) checkFindings(ctx context.Context, r *config.Resolved, verbose, live bool) []finding.Finding {
 	findings := d.validate(r)
 	findings = append(findings, d.installFindings(ctx, r)...)
 	findings = append(findings, d.pluginFindings(ctx, r)...)
 	findings = append(findings, d.modelFindings(r)...)
-	findings = append(findings, d.featureFindings(r, *verbose || *asJSON)...)
+	findings = append(findings, d.featureFindings(r, verbose)...)
 	plan, err := d.renderPlan(r)
 	if err != nil {
 		findings = append(findings, finding.New("render", "%v", err))
@@ -45,23 +63,11 @@ func (d Deps) runCheck(ctx context.Context, args []string) int {
 	for _, n := range plan.Notes {
 		findings = append(findings, finding.Note("render", "%s", n))
 	}
-	if *live {
+	if live {
 		findings = append(findings, liveFindings(r, plan.Targets)...)
 	}
 	sortFindings(findings)
-
-	if *asJSON {
-		if err := writeFindingsJSON(d, findings); err != nil {
-			fmt.Fprintln(d.Stderr, err)
-			return exitFindings
-		}
-	} else {
-		d.printFindings(findings)
-	}
-	if finding.HasErrors(findings) {
-		return exitFindings
-	}
-	return exitOK
+	return findings
 }
 
 // liveFindings compares the native files with what apply would write.
@@ -91,23 +97,56 @@ func sortFindings(fs []finding.Finding) {
 	})
 }
 
-func (d Deps) printFindings(fs []finding.Finding) {
-	st := term.NewStyle(d.Stdout, d.Getenv)
+// renderFindings writes the findings screen: the heading "agents <cmd> —
+// <subtitle>", then the findings grouped under Errors, Warnings and Notes
+// (where in mauve), then a dim summary; a clean run shows the clean message
+// (e.g. "config ok"). ok is
+// the count of clean items the summary reports. check, prompt check and
+// config edit share it.
+func renderFindings(w io.Writer, st term.Style, fs []finding.Finding, cmd, subtitle, clean string, ok int) {
+	st.Heading(w, cmd, subtitle, "")
 	if len(fs) == 0 {
-		fmt.Fprintf(d.Stdout, "%s✓%s config ok\n", st.G, st.O)
+		st.Empty(w, clean)
 		return
 	}
-	for _, f := range fs {
-		color, mark := st.R, "✗"
-		switch f.Severity {
-		case finding.Warning:
-			color, mark = st.Y, "!"
-		case finding.Info:
-			color, mark = st.D, "·"
-		case finding.Error:
-		}
-		fmt.Fprintf(d.Stdout, "%s%s%s %s\n", color, mark, st.O, f)
+	groups := []struct {
+		title string
+		sev   finding.Severity
+		kind  term.Kind
+	}{
+		{"Errors", finding.Error, term.Err},
+		{"Warnings", finding.Warning, term.Warn},
+		{"Notes", finding.Info, term.Info},
 	}
+	var counts [3]int
+	first := true
+	for i, g := range groups {
+		var lines []string
+		for _, f := range fs {
+			if f.Severity != g.sev {
+				continue
+			}
+			line := "    " + st.Glyph(g.kind) + " "
+			if f.Where != "" {
+				line += st.M + sanitize(f.Where) + st.O + "  "
+			}
+			lines = append(lines, line+sanitize(f.Message))
+		}
+		counts[i] = len(lines)
+		if len(lines) == 0 {
+			continue
+		}
+		if !first {
+			fmt.Fprintln(w)
+		}
+		first = false
+		st.Section(w, g.title)
+		for _, l := range lines {
+			fmt.Fprintln(w, l)
+		}
+	}
+	fmt.Fprintln(w)
+	st.Summary(w, ok, counts[1], counts[0])
 }
 
 func writeFindingsJSON(d Deps, fs []finding.Finding) error {
@@ -120,7 +159,7 @@ func writeFindingsJSON(d Deps, fs []finding.Finding) error {
 		Findings []jsonFinding `json:"findings"`
 	}{Findings: []jsonFinding{}}
 	for _, f := range fs {
-		sev := "error"
+		sev := sevError
 		switch f.Severity {
 		case finding.Warning:
 			sev = "warning"
@@ -130,12 +169,7 @@ func writeFindingsJSON(d Deps, fs []finding.Finding) error {
 		}
 		out.Findings = append(out.Findings, jsonFinding{Where: f.Where, Message: f.Message, Severity: sev})
 	}
-	enc := json.NewEncoder(d.Stdout)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(out); err != nil {
-		return fmt.Errorf("encode json: %w", err)
-	}
-	return nil
+	return writeJSON(d.Stdout, out)
 }
 
 func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding.Finding {
@@ -169,4 +203,12 @@ func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding
 		}
 	}
 	return out
+}
+
+// configSubtitle names the config files of r for a heading.
+func configSubtitle(r *config.Resolved) string {
+	if len(r.Files) == 0 {
+		return "no config file"
+	}
+	return strings.Join(r.Files, ", ")
 }

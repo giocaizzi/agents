@@ -1,0 +1,6 @@
+── /home/acme/.omp/agent/config.yml ──
+  owner    omp
+  format   yaml
+  managed  no managed keys
+
+{}

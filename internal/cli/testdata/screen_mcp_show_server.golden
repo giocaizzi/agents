@@ -1,0 +1,14 @@
+agents mcp show — docs
+
+  Server
+  scope  global
+  transport  http
+  url  https://mcp.example.com/mcp
+  headers  Authorization=«redacted»
+  oauth client id  «redacted»
+  callback port  8765
+
+  Native files
+  HARNESS  PATH  STATUS
+  claude  <home>/.claude.json  create
+  codex  <home>/.codex/config.toml  create

@@ -1,0 +1,19 @@
+agents harness show — claude
+
+  Config
+    install.enabled        true   default
+    install.method.claude  "npm"  <cfg>/cfg.toml
+    install.prune          true   <cfg>/cfg.toml
+
+  CLI
+    provider         single
+    selected         yes
+    source           missing
+    version          —
+    method           npm
+    recorded method  —
+    path             —
+
+  Native files
+    PATH                              FORMAT  MANAGED_KEYS
+    /home/acme/.claude/settings.json  json    1

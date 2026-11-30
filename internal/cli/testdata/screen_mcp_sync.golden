@@ -1,0 +1,7 @@
+agents mcp sync
+
+  Native files
+    + created   /home/acme/.codex/config.toml   1 key
+    = unchanged /home/acme/.gemini/settings.json   2 keys
+
+  1 changed · 1 unchanged

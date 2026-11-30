@@ -163,7 +163,60 @@ func (l *loader) loadDefault(dir string) error {
 		path := filepath.Join(dir, names[0])
 		return l.loadData(path, data, l.formatOf(path))
 	default:
-		return fmt.Errorf("config: %s holds %s; keep one", dir, joinNames(names))
+		return conflictError(dir, names)
+	}
+}
+
+func conflictError(dir string, names []string) error {
+	return fmt.Errorf("config: %s holds %s; keep one", dir, joinNames(names))
+}
+
+// File returns the path of the user config file Load would read: the
+// explicit ConfigPath, else $AGENTS_CONFIG, else the one default file of the
+// config directory. It returns "" when none exists and the conflict error when
+// two default files exist. It reads nothing, so an unparsable file still has a
+// path.
+func File(opts Options) (string, error) {
+	if opts.Getenv == nil {
+		return "", errors.New("config: Options.Getenv is required")
+	}
+	if opts.ConfigPath != "" {
+		return opts.ConfigPath, nil
+	}
+	if p := opts.Getenv("AGENTS_CONFIG"); p != "" {
+		return p, nil
+	}
+	if opts.GOOS == "" {
+		opts.GOOS = runtime.GOOS
+	}
+	if opts.Home == "" {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("find home: %w", err)
+		}
+		opts.Home = home
+	}
+	if opts.Stat == nil {
+		opts.Stat = os.Stat
+	}
+	dir := ResolveDirs(opts.Getenv, opts.GOOS, opts.Home).Config
+	var names []string
+	for _, name := range defaultFiles() {
+		if _, err := opts.Stat(filepath.Join(dir, name)); err != nil {
+			if errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			return "", fmt.Errorf("stat config: %w", err)
+		}
+		names = append(names, name)
+	}
+	switch len(names) {
+	case 0:
+		return "", nil
+	case 1:
+		return filepath.Join(dir, names[0]), nil
+	default:
+		return "", conflictError(dir, names)
 	}
 }
 

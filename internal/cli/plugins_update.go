@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -256,6 +257,13 @@ func execRunner(ctx context.Context, name string, args ...string) ([]byte, error
 	return out, nil
 }
 
+// What happened to the registry checkout, as -json reports it.
+const (
+	actionPulled  = "pulled"
+	actionSkipped = "skipped"
+	actionCloned  = "cloned"
+)
+
 // pullInterval is how long a successful pull of the registry checkout lasts.
 const pullInterval = 24 * time.Hour
 
@@ -265,7 +273,6 @@ func (d Deps) runPluginsUpdate(ctx context.Context, args []string) int {
 
 // pluginsUpdate is runPluginsUpdate with the command runner and the clock injected.
 func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now func() time.Time) int {
-	st := term.NewStyle(d.Stdout, d.Getenv)
 	flags, err := d.parsePluginsFlags("plugins update", args)
 	if err != nil {
 		return d.flagFail(err)
@@ -273,40 +280,51 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins update", err)
 	}
 	mgr := setup.mgr
 	if mgr.HarnessDir == "" {
-		fmt.Fprintln(d.Stderr, "plugins: no plugin registry configured; set [plugins] registry or pass -harness-dir")
-		return 1
+		return d.fail("plugins update", errors.New("no plugin registry configured; set [plugins] registry or pass -harness-dir"))
 	}
 
-	fmt.Fprintf(d.Stdout, "%sagents plugins update — sync and lifecycle across harnesses%s\n\n", st.B, st.O)
+	// In -json mode the screen goes nowhere: stdout holds only the document.
+	out := d
+	if flags.jsonOutput {
+		out.Stdout = io.Discard
+	}
+	st := term.NewStyle(out.Stdout, d.Getenv)
+	st.Heading(out.Stdout, "plugins update", "sync and lifecycle across harnesses", "")
 
 	stamp := ""
 	if setup.registry != "" {
 		stamp = filepath.Join(setup.resolved.Dirs.State, "registries", filepath.FromSlash(setup.registry)+".pulled")
 	}
-	sync := checkoutSync{run: run, now: now, registry: setup.registry, dir: mgr.HarnessDir, stamp: stamp, dryRun: flags.dryRun, force: flags.force}
-	if err := d.syncCheckout(ctx, st, sync); err != nil {
-		fmt.Fprintf(d.Stderr, "plugins update: %v\n", err)
-		return 1
+	warnOut := d.Stdout
+	if flags.jsonOutput {
+		warnOut = d.Stderr
+	}
+	sync := checkoutSync{warnOut: warnOut, run: run, now: now, registry: setup.registry, dir: mgr.HarnessDir, stamp: stamp, dryRun: flags.dryRun, force: flags.force}
+	action, err := out.syncCheckout(ctx, st, sync)
+	if err != nil {
+		return d.fail("plugins update", err)
 	}
 
 	list, rev := mgr.Inspect(ctx)
 	if slices.ContainsFunc(list, func(p pluginmgmt.PluginInfo) bool { return p.UpstreamStale }) {
-		st.Warn(d.Stdout, "upstream unreachable: cannot tell which plugins are behind; nothing updated")
+		warnOut := d.Stdout
+		if flags.jsonOutput {
+			warnOut = d.Stderr
+		}
+		st.Warn(warnOut, "upstream unreachable: cannot tell which plugins are behind; nothing updated")
 		return 1
 	}
 
 	targets := setup.targets
-	d.printPluginMatrix(st, list, targets)
+	out.printPluginMatrix(st, list, targets)
 
 	if slices.ContainsFunc(targets, func(h string) bool { return len(behindChanges(list, h)) > 0 }) {
-		if err := d.advanceCheckout(ctx, st, sync, rev); err != nil {
-			fmt.Fprintf(d.Stderr, "plugins update: %v\n", err)
-			return 1
+		if err := out.advanceCheckout(ctx, st, sync, rev); err != nil {
+			return d.fail("plugins update", err)
 		}
 	}
 
@@ -315,10 +333,95 @@ func (d Deps) pluginsUpdate(ctx context.Context, args []string, run runner, now 
 		lookPath = exec.LookPath
 	}
 	plans := planUpdates(mgr, list, targets, lookPath)
-	d.reportSkips(st, plans)
-	failed := d.applyPlans(ctx, st, mgr, plans, flags.dryRun, run)
+	out.reportSkips(st, plans)
+	results := out.applyPlans(ctx, st, mgr, plans, flags.dryRun, run)
+	failed := 0
+	for _, r := range results {
+		if r.status == statusFailed {
+			failed++
+		}
+	}
 
-	return d.printUpdateSummary(st, plans, failed, flags.dryRun)
+	code := out.printUpdateSummary(st, plans, failed, flags.dryRun)
+	if flags.jsonOutput {
+		if err := writeJSON(d.Stdout, newUpdateView(flags.dryRun, action, rev, results)); err != nil {
+			return d.fail("plugins update", err)
+		}
+	}
+	return code
+}
+
+// The per-harness outcomes of plugins update, as -json reports them.
+const (
+	statusUpToDate   = "up_to_date"
+	statusSkipped    = "skipped"
+	statusUpdated    = "updated"
+	statusWouldApply = "would_update"
+	statusFailed     = "failed"
+)
+
+// harnessResult is what an update did on one harness.
+type harnessResult struct {
+	plan   harnessPlan
+	status string
+	err    string
+}
+
+type registryView struct {
+	Action   string `json:"action"`
+	Revision string `json:"revision"`
+}
+
+type harnessView struct {
+	Harness string   `json:"harness"`
+	Status  string   `json:"status"`
+	Reason  string   `json:"reason,omitempty"`
+	Changes []string `json:"changes"`
+	Error   string   `json:"error"`
+}
+
+type updateSummaryView struct {
+	Updated    int `json:"updated"`
+	WouldApply int `json:"would_update"`
+	UpToDate   int `json:"up_to_date"`
+	Skipped    int `json:"skipped"`
+	Failed     int `json:"failed"`
+}
+
+// updateView is the -json document of plugins update.
+type updateView struct {
+	DryRun    bool              `json:"dry_run"`
+	Registry  registryView      `json:"registry"`
+	Harnesses []harnessView     `json:"harnesses"`
+	Summary   updateSummaryView `json:"summary"`
+}
+
+func newUpdateView(dryRun bool, action, revision string, results []harnessResult) updateView {
+	v := updateView{DryRun: dryRun, Registry: registryView{Action: action, Revision: revision}, Harnesses: []harnessView{}}
+	for _, r := range results {
+		changes := make([]string, len(r.plan.changes))
+		for i, c := range r.plan.changes {
+			changes[i] = c.String()
+		}
+		hv := harnessView{Harness: r.plan.harness, Status: r.status, Changes: changes, Error: r.err}
+		if r.status == statusSkipped || r.status == statusUpToDate {
+			hv.Reason = r.plan.skip
+		}
+		v.Harnesses = append(v.Harnesses, hv)
+		switch r.status {
+		case statusUpdated:
+			v.Summary.Updated++
+		case statusWouldApply:
+			v.Summary.WouldApply++
+		case statusUpToDate:
+			v.Summary.UpToDate++
+		case statusSkipped:
+			v.Summary.Skipped++
+		case statusFailed:
+			v.Summary.Failed++
+		}
+	}
+	return v
 }
 
 // checkoutSync describes how to bring the registry checkout up to date.
@@ -330,51 +433,52 @@ type checkoutSync struct {
 	stamp    string // file whose mtime is the last successful pull; "" without a registry
 	dryRun   bool
 	force    bool
+	warnOut  io.Writer // where a failed pull is reported; stderr in -json mode
 }
 
 // syncCheckout clones the checkout when it is missing and otherwise pulls it
 // when the last successful pull is older than pullInterval (or on force). A
 // directory that is not a git checkout is left alone. A failed pull is a
 // warning; a failed clone is an error.
-func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) error {
+func (d Deps) syncCheckout(ctx context.Context, st term.Style, sc checkoutSync) (string, error) {
 	if _, err := os.Stat(sc.dir); errors.Is(err, fs.ErrNotExist) {
 		if sc.registry == "" {
-			return nil
+			return actionSkipped, nil
 		}
 		step := cmdStep{gitBin, []string{"clone", "https://github.com/" + sc.registry, sc.dir}}
 		if sc.dryRun {
 			fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would run %s\n", st.D, st.O, step)
-			return nil
+			return actionCloned, nil
 		}
 		if err := os.MkdirAll(filepath.Dir(sc.dir), 0o750); err != nil {
-			return fmt.Errorf("create checkout parent: %w", err)
+			return "", fmt.Errorf("create checkout parent: %w", err)
 		}
 		if out, err := sc.run(ctx, step.name, step.args...); err != nil {
-			return fmt.Errorf("%s failed: %s", step, failureDetail(string(out), err))
+			return "", fmt.Errorf("%s failed: %s", step, failureDetail(string(out), err))
 		}
-		fmt.Fprintf(d.Stdout, "  %s✓%s cloned the registry checkout to %s\n", st.G, st.O, sc.dir)
-		return sc.touchStamp()
+		fmt.Fprintf(d.Stdout, "  %s cloned the registry checkout to %s\n", st.Glyph(term.OK), sc.dir)
+		return actionCloned, sc.touchStamp()
 	}
 	if _, err := os.Stat(filepath.Join(sc.dir, ".git")); err != nil {
-		return nil //nolint:nilerr // a plain directory is not ours to pull
+		return actionSkipped, nil //nolint:nilerr // a plain directory is not ours to pull
 	}
 	if !sc.force && sc.stamp != "" {
 		if info, err := os.Stat(sc.stamp); err == nil && sc.now().Sub(info.ModTime()) < pullInterval {
-			fmt.Fprintf(d.Stdout, "  %s– registry checkout pulled less than 24h ago, skipped (-force pulls)%s\n", st.D, st.O)
-			return nil
+			fmt.Fprintf(d.Stdout, "  %s %sregistry checkout pulled less than 24h ago, skipped (-force pulls)%s\n", st.Glyph(term.Skip), st.D, st.O)
+			return actionSkipped, nil
 		}
 	}
 	step := cmdStep{gitBin, []string{"-C", sc.dir, "pull", "--ff-only"}}
 	if sc.dryRun {
 		fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would run %s\n", st.D, st.O, step)
-		return nil
+		return actionPulled, nil
 	}
 	if out, err := sc.run(ctx, step.name, step.args...); err != nil {
-		st.Warn(d.Stdout, fmt.Sprintf("registry checkout pull failed (%s)", failureDetail(string(out), err)))
-		return nil
+		st.Warn(sc.warnOut, fmt.Sprintf("registry checkout pull failed (%s)", failureDetail(string(out), err)))
+		return actionSkipped, nil
 	}
-	fmt.Fprintf(d.Stdout, "  %s✓%s registry checkout updated\n", st.G, st.O)
-	return sc.touchStamp()
+	fmt.Fprintf(d.Stdout, "  %s registry checkout updated\n", st.Glyph(term.OK))
+	return actionPulled, sc.touchStamp()
 }
 
 // advanceCheckout fast-forwards the checkout to rev, the fetched remote tip the
@@ -400,7 +504,7 @@ func (d Deps) advanceCheckout(ctx context.Context, st term.Style, sc checkoutSyn
 		return fmt.Errorf("registry checkout %s cannot fast-forward to the fetched upstream %s (%s); commit, stash or drop the local changes there, then re-run",
 			sc.dir, short, failureDetail(string(out), err))
 	}
-	fmt.Fprintf(d.Stdout, "  %s✓%s registry checkout fast-forwarded to %s\n", st.G, st.O, short)
+	fmt.Fprintf(d.Stdout, "  %s registry checkout fast-forwarded to %s\n", st.Glyph(term.OK), short)
 	return sc.touchStamp()
 }
 
@@ -426,20 +530,24 @@ func (sc checkoutSync) touchStamp() error {
 func (d Deps) reportSkips(st term.Style, plans []harnessPlan) {
 	for _, p := range plans {
 		if p.skip != "" {
-			fmt.Fprintf(d.Stdout, "  %s– %s: %s, skipped%s\n", st.D, p.harness, p.skip, st.O)
+			fmt.Fprintf(d.Stdout, "  %s %s%s: %s, skipped%s\n", st.Glyph(term.Skip), st.D, p.harness, p.skip, st.O)
 		}
 	}
 }
 
 // applyPlans prints or runs every plan that has steps, then checks what each
-// harness actually installed, and returns how many harnesses failed.
-func (d Deps) applyPlans(ctx context.Context, st term.Style, mgr pluginmgmt.Manager, plans []harnessPlan, dryRun bool, run runner) int {
-	failed := 0
+// harness actually installed, and returns the outcome of every harness.
+func (d Deps) applyPlans(ctx context.Context, st term.Style, mgr pluginmgmt.Manager, plans []harnessPlan, dryRun bool, run runner) []harnessResult {
+	results := make([]harnessResult, 0, len(plans))
 	for _, p := range plans {
-		if p.skip != "" {
-			continue
-		}
-		if dryRun {
+		r := harnessResult{plan: p, status: statusUpdated}
+		switch {
+		case p.skip != "" && len(p.changes) == 0:
+			r.status = statusUpToDate
+		case p.skip != "":
+			r.status = statusSkipped
+		case dryRun:
+			r.status = statusWouldApply
 			changes := joinChanges(p.changes)
 			if p.note != "" {
 				changes += " (" + p.note + ")"
@@ -448,24 +556,26 @@ func (d Deps) applyPlans(ctx context.Context, st term.Style, mgr pluginmgmt.Mana
 			for _, s := range p.steps {
 				fmt.Fprintf(d.Stdout, "%s      %s%s\n", st.D, s, st.O)
 			}
-			continue
+		default:
+			if step, out, err := runSteps(ctx, run, p.steps); err != nil {
+				r.status = statusFailed
+				r.err = fmt.Sprintf("%s failed: %s", step, failureDetail(out, err))
+				fmt.Fprintf(d.Stdout, "  %s %s: %s\n", st.Glyph(term.Err), p.harness, r.err)
+			} else if msg := d.verifyPlan(st, mgr, p); msg != "" {
+				r.status = statusFailed
+				r.err = msg
+			}
 		}
-		if step, out, err := runSteps(ctx, run, p.steps); err != nil {
-			failed++
-			fmt.Fprintf(d.Stdout, "  %s✗%s %s: %s failed: %s\n", st.R, st.O, p.harness, step, failureDetail(out, err))
-			continue
-		}
-		if !d.verifyPlan(st, mgr, p) {
-			failed++
-		}
+		results = append(results, r)
 	}
-	return failed
+	return results
 }
 
 // verifyPlan re-reads, from local state only, the installed version of every
 // change in p and reports the ones that reached their planned version. A
-// harness whose commands exited 0 without installing that version failed.
-func (d Deps) verifyPlan(st term.Style, mgr pluginmgmt.Manager, p harnessPlan) bool {
+// harness whose commands exited 0 without installing that version failed; the
+// returned message says what is missing, and is empty on success.
+func (d Deps) verifyPlan(st term.Style, mgr pluginmgmt.Manager, p harnessPlan) string {
 	var done []pluginChange
 	var notDone []string
 	for _, c := range p.changes {
@@ -493,13 +603,14 @@ func (d Deps) verifyPlan(st term.Style, mgr pluginmgmt.Manager, p harnessPlan) b
 		if p.note != "" && len(notDone) == 0 {
 			changes += " (" + p.note + ")"
 		}
-		fmt.Fprintf(d.Stdout, "  %s✓%s %s: %s\n", st.G, st.O, p.harness, changes)
+		fmt.Fprintf(d.Stdout, "  %s %s: %s\n", st.Glyph(term.OK), p.harness, changes)
 	}
 	if len(notDone) > 0 {
-		fmt.Fprintf(d.Stdout, "  %s✗%s %s: not at the planned version after the update: %s\n", st.R, st.O, p.harness, strings.Join(notDone, "; "))
-		return false
+		msg := "not at the planned version after the update: " + strings.Join(notDone, "; ")
+		fmt.Fprintf(d.Stdout, "  %s %s: %s\n", st.Glyph(term.Err), p.harness, msg)
+		return msg
 	}
-	return true
+	return ""
 }
 
 func joinChanges(changes []pluginChange) string {
@@ -544,13 +655,13 @@ func (d Deps) printUpdateSummary(st term.Style, plans []harnessPlan, failed int,
 	}
 	switch {
 	case !anyChange:
-		fmt.Fprintf(d.Stdout, "\n  %s✓%s nothing to update across %d harness(es)\n", st.G, st.O, len(plans))
+		fmt.Fprintf(d.Stdout, "\n  %s nothing to update across %d harness(es)\n", st.Glyph(term.OK), len(plans))
 	case acting == 0:
 		fmt.Fprintf(d.Stdout, "\n  nothing updated\n")
 	case dryRun:
 		fmt.Fprintf(d.Stdout, "\n  would update %d harness(es)\n", acting)
 	default:
-		fmt.Fprintf(d.Stdout, "\n  %s✓%s updated %d harness(es)\n", st.G, st.O, acting-failed)
+		fmt.Fprintf(d.Stdout, "\n  %s updated %d harness(es)\n", st.Glyph(term.OK), acting-failed)
 	}
 	if behindSkipped > 0 {
 		st.Warn(d.Stdout, fmt.Sprintf("%d harness(es) behind but skipped (see above)", behindSkipped))

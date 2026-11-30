@@ -1,6 +1,7 @@
 package cli_test
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -17,7 +18,7 @@ func TestApply_WritesThenIsUnchanged(t *testing.T) {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
 	settings := filepath.Join(e.home, ".claude", "settings.json")
-	if !strings.Contains(e.out.String(), "create "+settings) {
+	if !strings.Contains(e.out.String(), "created   "+settings) {
 		t.Errorf("out = %s", e.out)
 	}
 	if _, err := os.Stat(settings); err != nil {
@@ -26,10 +27,8 @@ func TestApply_WritesThenIsUnchanged(t *testing.T) {
 	if code := e.run("apply", "-file", p); code != 0 {
 		t.Fatalf("second exit = %d", code)
 	}
-	for line := range strings.SplitSeq(strings.TrimSpace(e.out.String()), "\n") {
-		if !strings.HasPrefix(line, "unchanged ") {
-			t.Errorf("second run line %q is not unchanged", line)
-		}
+	if strings.Contains(e.out.String(), "created") || !strings.Contains(e.out.String(), "= unchanged ") {
+		t.Errorf("second run is not all unchanged:\n%s", e.out)
 	}
 }
 
@@ -43,7 +42,7 @@ func TestApply_DryRunWritesNothingAndPrintsADiff(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(e.home, ".claude")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("dry run created files: %v", err)
 	}
-	if !strings.Contains(e.out.String(), "create ") || !strings.Contains(e.out.String(), "+") {
+	if !strings.Contains(e.out.String(), "+ created") || !strings.Contains(e.out.String(), "+") {
 		t.Errorf("no diff printed:\n%s", e.out)
 	}
 }
@@ -65,7 +64,7 @@ func TestApply_RefusedSymlinkFails(t *testing.T) {
 	if code := e.run("apply", "-file", p); code != 1 {
 		t.Fatalf("exit = %d, out = %s", code, e.out)
 	}
-	if !strings.Contains(e.out.String(), "refused ") {
+	if !strings.Contains(e.out.String(), "✗ refused") {
 		t.Errorf("out = %s", e.out)
 	}
 }
@@ -251,6 +250,123 @@ func TestApply_ClaudePermissionsUnion(t *testing.T) {
 				t.Errorf("apply %d: stale rule %s kept:\n%s", i+1, r, data)
 			}
 		}
+	}
+}
+
+// applyDocument is the part of the apply -json document these tests read.
+type applyDocument struct {
+	SchemaVersion int  `json:"schema_version"`
+	DryRun        bool `json:"dry_run"`
+	Targets       []struct {
+		Path   string   `json:"path"`
+		Owner  string   `json:"owner"`
+		Status string   `json:"status"`
+		Keys   []string `json:"keys"`
+		Diff   string   `json:"diff"`
+		Error  string   `json:"error"`
+	} `json:"targets"`
+	Install []json.RawMessage `json:"install"`
+	Summary map[string]int    `json:"summary"`
+}
+
+func decodeApplyDoc(t *testing.T, out string) applyDocument {
+	t.Helper()
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("stdout is not one JSON document:\n%s", out)
+	}
+	var doc applyDocument
+	if err := json.Unmarshal([]byte(out), &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Install == nil || doc.Targets == nil {
+		t.Errorf("empty lists must be [] not null:\n%s", out)
+	}
+	return doc
+}
+
+func TestApply_JSON(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	p := e.writeConfig(t, claudeConfig)
+	settings := filepath.Join(e.home, ".claude", "settings.json")
+
+	if code := e.run("apply", "-n", "-json", "-file", p); code != 0 {
+		t.Fatalf("dry exit = %d, err = %s", code, e.errOut)
+	}
+	doc := decodeApplyDoc(t, e.out.String())
+	if doc.SchemaVersion != 1 || !doc.DryRun || len(doc.Targets) == 0 {
+		t.Fatalf("dry doc = %+v", doc)
+	}
+	if first := doc.Targets[0]; first.Path != settings || first.Status != "create" || first.Owner != "claude" || first.Diff == "" {
+		t.Errorf("dry target = %+v", first)
+	}
+	if _, err := os.Stat(settings); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dry run wrote files: %v", err)
+	}
+
+	if code := e.run("apply", "-json", "-file", p); code != 0 {
+		t.Fatalf("exit = %d, err = %s", code, e.errOut)
+	}
+	doc = decodeApplyDoc(t, e.out.String())
+	if doc.DryRun || doc.Targets[0].Diff != "" || doc.Summary["changed"] == 0 {
+		t.Errorf("doc = %+v", doc)
+	}
+
+	if code := e.run("apply", "-json", "-file", p); code != 0 {
+		t.Fatalf("second exit = %d", code)
+	}
+	if doc = decodeApplyDoc(t, e.out.String()); doc.Summary["changed"] != 0 || doc.Targets[0].Status != "unchanged" {
+		t.Errorf("second doc = %+v", doc)
+	}
+}
+
+func TestApply_JSONRefusedExitsOne(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	p := e.writeConfig(t, claudeConfig)
+	target := filepath.Join(e.home, "target.json")
+	if err := os.WriteFile(target, []byte("{}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(e.home, ".claude"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, filepath.Join(e.home, ".claude", "settings.json")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if code := e.run("apply", "-json", "-file", p); code != 1 {
+		t.Fatalf("exit = %d, out = %s", code, e.out)
+	}
+	doc := decodeApplyDoc(t, e.out.String())
+	if doc.Targets[0].Status != "refused" || doc.Summary["refused"] != 1 {
+		t.Errorf("doc = %+v", doc)
+	}
+}
+
+func TestApply_JSONFailureBeforeTheDocumentLeavesStdoutEmpty(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	p := e.writeConfig(t, "schema_version = 2\nharnesses = [\"claude\", \"claud\"]\n")
+	if code := e.run("apply", "-json", "-file", p); code != 1 {
+		t.Fatalf("exit = %d, want 1", code)
+	}
+	if e.out.Len() != 0 || e.errOut.Len() == 0 {
+		t.Errorf("stdout = %q, stderr = %q", e.out, e.errOut)
+	}
+}
+
+func TestApply_JSONDoesNotCarryExpandedSecrets(t *testing.T) {
+	t.Parallel()
+	const expanded = "expanded-header-value"
+	e := newStdEnv(t, "")
+	env := map[string]string{"HOME": e.home, "DOCS_TOKEN": expanded}
+	e.deps.Getenv = func(k string) string { return env[k] }
+	p := e.writeConfig(t, claudeConfig+"[mcp.servers.docs]\nurl = \"https://mcp.example.com/mcp\"\nheaders = { Authorization = \"Bearer ${DOCS_TOKEN}\" }\n")
+	if code := e.run("apply", "-n", "-json", "-file", p); code != 0 {
+		t.Fatalf("exit = %d, err = %s", code, e.errOut)
+	}
+	if strings.Contains(e.out.String(), expanded) {
+		t.Errorf("JSON carries the secret:\n%s", e.out)
 	}
 }
 

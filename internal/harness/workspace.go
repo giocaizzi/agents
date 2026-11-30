@@ -110,6 +110,10 @@ func (b *builder) workspaceEntries(where, h string, in map[string]config.MCPServ
 // workspace whose source is that file.
 func WorkspaceTargets(root string, servers map[string]mcpsync.ServerEntry, harnesses []string, withoutSource bool) ([]apply.Target, []string) {
 	var targets []apply.Target
+	secrets := make([]string, 0, len(servers))
+	for name, e := range servers {
+		secrets = append(secrets, config.SecretValues("mcp.servers."+name, e.Headers, e.Env, entryClientID(e))...)
+	}
 	for _, d := range mcpsync.Docs(servers, harnesses) {
 		if withoutSource && d.RelPath == mcpsync.SourceFilename {
 			continue
@@ -121,6 +125,8 @@ func WorkspaceTargets(root string, servers map[string]mcpsync.ServerEntry, harne
 			Managed: d.Managed,
 			Legacy:  workspaceLegacy(d),
 			Mode:    0o600, // a new file is private; git tracks no read bits
+
+			Literal: mergeSensitive(secretsIn(secrets, d.Managed)),
 		})
 	}
 	var warnings []string
@@ -131,6 +137,14 @@ func WorkspaceTargets(root string, servers map[string]mcpsync.ServerEntry, harne
 		warnings = append(warnings, warning)
 	}
 	return targets, warnings
+}
+
+// entryClientID is the OAuth client id of e, in either key style.
+func entryClientID(e mcpsync.ServerEntry) string {
+	if e.OAuth != nil && e.OAuth.ClientID != "" {
+		return e.OAuth.ClientID
+	}
+	return e.OAuthClientID
 }
 
 // serverEntry converts a configured server to the mcpsync shape. The type is

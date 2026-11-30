@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -78,9 +79,9 @@ func (e pluginEnv) setStamp(t *testing.T, age time.Duration) {
 func (e pluginEnv) sync(dir string, dryRun, force bool, f *fakeRunner) (string, error) {
 	var out bytes.Buffer
 	d := Deps{Stdout: &out, Stderr: &out, Getenv: func(string) string { return "" }}
-	err := d.syncCheckout(context.Background(), term.Style{}, checkoutSync{
+	_, err := d.syncCheckout(context.Background(), term.Style{}, checkoutSync{
 		run: f.run, now: func() time.Time { return clock },
-		registry: "acme/harness", dir: dir, stamp: e.stamp(), dryRun: dryRun, force: force,
+		registry: "acme/harness", dir: dir, stamp: e.stamp(), dryRun: dryRun, force: force, warnOut: &out,
 	})
 	return out.String(), err
 }
@@ -369,5 +370,134 @@ func TestPluginsUpdateFailingStepStops(t *testing.T) {
 	}
 	if !strings.Contains(out, "1 harness(es) failed to update") {
 		t.Errorf("output missing failure summary:\n%s", out)
+	}
+}
+
+// updateStreams runs plugins update with a fake runner and claude on PATH and
+// returns stdout and stderr apart.
+func (e pluginEnv) updateStreams(t *testing.T, f *fakeRunner, extra ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	var so, se bytes.Buffer
+	d := e.deps(&so, &se)
+	d.LookPath = func(bin string) (string, error) { return "/bin/" + bin, nil }
+	code = d.pluginsUpdate(t.Context(), e.args(extra...), f.run, func() time.Time { return clock })
+	return code, so.String(), se.String()
+}
+
+func TestScreenPluginsUpdate(t *testing.T) {
+	t.Parallel()
+	e := staleFixture(t)
+	f := &fakeRunner{}
+	code, out := e.updateRun(t, f, "-n", "-harness", "claude")
+	if code != 0 || len(f.calls) != 0 {
+		t.Fatalf("code = %d, calls = %v, output:\n%s", code, f.calls, out)
+	}
+	assertGolden(t, "screen_plugins_update", e.screen(out))
+}
+
+func decodeUpdate(t *testing.T, out string) updateView {
+	t.Helper()
+	if !json.Valid([]byte(out)) {
+		t.Fatalf("stdout is not one JSON document:\n%s", out)
+	}
+	var v updateView
+	if err := json.Unmarshal([]byte(out), &v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
+func TestPluginsUpdateJSONDryRun(t *testing.T) {
+	t.Parallel()
+	e := staleFixture(t)
+	f := &fakeRunner{}
+	code, out, errOut := e.updateStreams(t, f, "-n", "-json", "-harness", "claude")
+	if code != 0 || errOut != "" || len(f.calls) != 0 {
+		t.Fatalf("code = %d, calls = %v, stderr: %s", code, f.calls, errOut)
+	}
+	v := decodeUpdate(t, out)
+	want := updateView{
+		DryRun:   true,
+		Registry: registryView{Action: actionSkipped},
+		Harnesses: []harnessView{{
+			Harness: harnessClaude, Status: statusWouldApply, Changes: []string{"dev-tools 1.0.0 → 1.1.0"},
+		}},
+		Summary: updateSummaryView{WouldApply: 1},
+	}
+	if diff := cmp.Diff(want, v); diff != "" {
+		t.Errorf("view (-want +got):\n%s", diff)
+	}
+	if strings.Contains(out, "[dry-run]") {
+		t.Errorf("progress text on stdout:\n%s", out)
+	}
+}
+
+func TestPluginsUpdateJSONCloneThenUpdate(t *testing.T) {
+	t.Parallel()
+	e := newPluginEnv(t, pluginConfig)
+	mkdir(t, filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools", "1.0.0"))
+	f := &fakeRunner{onRun: func(name string, args []string) {
+		switch {
+		case name == "git" && args[0] == "clone":
+			writePluginVersion(t, e.checkout, "dev-tools", "1.1.0")
+			writePluginVersion(t, e.checkout, "foundations", "1.0.0")
+		case name == harnessClaude && args[1] == verbUpdate:
+			mkdir(t, filepath.Join(e.home, ".claude", "plugins", "cache", "acme-harness", "dev-tools", "1.1.0"))
+		}
+	}}
+	code, out, _ := e.updateStreams(t, f, "-json", "-harness", "claude")
+	v := decodeUpdate(t, out)
+	if code != 0 || v.DryRun || v.Registry.Action != actionCloned || v.Summary.Updated != 1 || len(v.Harnesses) != 1 || v.Harnesses[0].Status != statusUpdated || v.Harnesses[0].Error != "" {
+		t.Errorf("code = %d, view = %+v", code, v)
+	}
+}
+
+func TestPluginsUpdateJSONFailedHarness(t *testing.T) {
+	t.Parallel()
+	e := staleFixture(t)
+	f := &fakeRunner{fail: map[string]error{"claude": errors.New("exit 1")}}
+	code, out, _ := e.updateStreams(t, f, "-json", "-harness", "claude")
+	v := decodeUpdate(t, out)
+	if code != exitFindings || v.Summary.Failed != 1 || !strings.Contains(v.Harnesses[0].Error, "boom") {
+		t.Errorf("code = %d, view = %+v", code, v)
+	}
+}
+
+func TestPluginsUpdateJSONNothingBehind(t *testing.T) {
+	t.Parallel()
+	e := installedFixture(t)
+	writeFile(t, filepath.Join(e.home, ".gemini", "config", "plugins", "foundations", "plugin.json"), `{"version": "1.0.0"}`)
+	code, out, _ := e.updateStreams(t, &fakeRunner{}, "-json", "-harness", "antigravity")
+	v := decodeUpdate(t, out)
+	if code != 0 || v.Summary.UpToDate != 1 || !strings.Contains(out, `"changes": []`) || v.Harnesses[0].Status != statusUpToDate {
+		t.Errorf("code = %d, stdout:\n%s", code, out)
+	}
+}
+
+func TestPluginsUpdateJSONFailureBeforeDocument(t *testing.T) {
+	t.Parallel()
+	e := newPluginEnv(t, "[plugins.enabled]\ndev-tools = [\"claude\"]\n")
+	code, out, errOut := e.updateStreams(t, &fakeRunner{}, "-json")
+	if code != exitFindings || out != "" || !strings.Contains(errOut, "no plugin registry configured") {
+		t.Errorf("code = %d, stdout = %q, stderr = %q", code, out, errOut)
+	}
+}
+
+func TestSyncCheckoutPullFailureGoesToWarnOut(t *testing.T) {
+	t.Parallel()
+	e := newPluginEnv(t, pluginConfig)
+	if err := os.MkdirAll(filepath.Join(e.checkout, ".git"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	e.setStamp(t, 48*time.Hour)
+	var stdout, warn bytes.Buffer
+	d := Deps{Stdout: &stdout, Stderr: &warn, Getenv: func(string) string { return "" }}
+	f := &fakeRunner{fail: map[string]error{"git": errors.New("exit 1")}}
+	_, err := d.syncCheckout(t.Context(), term.Style{}, checkoutSync{
+		run: f.run, now: func() time.Time { return clock },
+		registry: "acme/harness", dir: e.checkout, stamp: e.stamp(), warnOut: &warn,
+	})
+	if err != nil || !strings.Contains(warn.String(), "pull failed (boom)") || stdout.Len() != 0 {
+		t.Errorf("err = %v, warn %q, stdout %q", err, warn.String(), stdout.String())
 	}
 }

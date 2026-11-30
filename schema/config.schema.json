@@ -725,6 +725,13 @@
           "type": "string",
           "description": "Default thinking level. Written to omp."
         },
+        "model_roles": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object",
+          "description": "Model selector (provider/id[:level]) per omp model role. Written to omp."
+        },
         "extensions": {
           "items": {
             "type": "string"

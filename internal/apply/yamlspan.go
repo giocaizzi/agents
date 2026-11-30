@@ -286,9 +286,9 @@ func patchYAMLValue(vn *yaml.Node, lv, mv any) (*yaml.Node, error) {
 	return nv, nil
 }
 
-// maskYAML replaces the value of every key that managed rejects with a marker,
-// so a diff shows the structure without unmanaged values.
-func maskYAML(src string, managed func(path []string) bool) (string, error) {
+// maskYAML masks the values of src through m, so a diff shows the structure
+// without the values. The document is re-encoded.
+func maskYAML(src string, m scalarMasker) (string, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
 		return "", fmt.Errorf("scan yaml: %w", err)
@@ -298,27 +298,57 @@ func maskYAML(src string, managed func(path []string) bool) (string, error) {
 	}
 	root := doc.Content[0]
 	if root.Kind == yaml.MappingNode {
-		maskYAMLMapping(root, nil, managed)
+		maskYAMLMapping(root, nil, m)
+	}
+	if m.comment != nil {
+		maskYAMLComments(&doc, m.comment)
 	}
 	return encodeYAMLNode(&doc)
 }
 
-func maskYAMLMapping(m *yaml.Node, path []string, managed func(path []string) bool) {
-	for i := 0; i+1 < len(m.Content); i += 2 {
-		k := m.Content[i].Value
-		vn := m.Content[i+1]
-		p := append(append([]string(nil), path...), k)
-		if vn.Kind == yaml.MappingNode && len(vn.Content) > 0 {
-			maskYAMLMapping(vn, p, managed)
-			continue
+// maskYAMLComments rewrites the comments of n and its descendants through f.
+func maskYAMLComments(n *yaml.Node, f func(string) string) {
+	n.HeadComment = f(n.HeadComment)
+	n.LineComment = f(n.LineComment)
+	n.FootComment = f(n.FootComment)
+	for _, c := range n.Content {
+		maskYAMLComments(c, f)
+	}
+}
+
+func maskYAMLMapping(n *yaml.Node, path []string, m scalarMasker) {
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		maskYAMLValue(n, i+1, appendPath(path, n.Content[i].Value), m)
+	}
+}
+
+// maskYAMLValue masks the value at n.Content[i], at path.
+func maskYAMLValue(n *yaml.Node, i int, path []string, m scalarMasker) {
+	vn := n.Content[i]
+	if vn.Kind == yaml.MappingNode && len(vn.Content) > 0 {
+		maskYAMLMapping(vn, path, m)
+		return
+	}
+	if mk := m.path(path); mk != "" {
+		n.Content[i] = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Style: yaml.DoubleQuotedStyle, Value: mk}
+		return
+	}
+	switch {
+	case vn.Kind == yaml.SequenceNode:
+		for j := range vn.Content {
+			maskYAMLValue(vn, j, appendPath(path, strconv.Itoa(j)), m)
 		}
-		if !managed(p) {
-			m.Content[i+1] = &yaml.Node{
-				Kind:  yaml.ScalarNode,
-				Tag:   tagStr,
-				Style: yaml.DoubleQuotedStyle,
-				Value: unmanagedMark,
-			}
+	case vn.Kind == yaml.ScalarNode && vn.ShortTag() == tagStr:
+		out, whole := m.str(path, vn.Value)
+		switch {
+		case whole:
+			n.Content[i] = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Style: yaml.DoubleQuotedStyle, Value: out}
+		case out != vn.Value:
+			vn.Value = out
+		}
+	case vn.Kind == yaml.ScalarNode:
+		if mk := m.scalarMark(path, vn.Value); mk != "" {
+			n.Content[i] = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Style: yaml.DoubleQuotedStyle, Value: mk}
 		}
 	}
 }

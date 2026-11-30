@@ -2,8 +2,8 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
+	"io"
 	"slices"
 	"strings"
 
@@ -42,11 +42,10 @@ func (d Deps) runPlugins(ctx context.Context, args []string) int {
 		return d.runPluginsUpdate(ctx, rest)
 	case "prune":
 		return d.runPluginsPrune(ctx, rest)
+	case commandShow:
+		return d.runPluginsShow(ctx, rest)
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown plugins subcommand: %s%s\n", st.R, subcmd, st.O)
-		d.printHelp(d.Stderr, "plugins", nil)
-		return 2
+		return d.usageFail("plugins", fmt.Errorf("unknown subcommand: %s", subcmd), "plugins", nil)
 	}
 }
 
@@ -58,6 +57,7 @@ type pluginsCommonFlags struct {
 	dryRun     bool
 	force      bool
 	jsonOutput bool
+	args       []string // positional arguments after the flags
 }
 
 func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags, error) {
@@ -71,7 +71,7 @@ func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags,
 	forceLong := fs.Bool("force", false, "force mode")
 	jsonFlag := fs.Bool("json", false, "output JSON format")
 
-	if err := fs.Parse(args); err != nil {
+	if err := parseInterspersed(fs, args); err != nil {
 		d.parseFailure(fs, err)
 		return pluginsCommonFlags{}, fmt.Errorf("parse %s flags: %w", name, err)
 	}
@@ -82,6 +82,7 @@ func (d Deps) parsePluginsFlags(name string, args []string) (pluginsCommonFlags,
 		dryRun:      *dryRunFlag || *dryRunLong,
 		force:       *forceFlag || *forceLong,
 		jsonOutput:  *jsonFlag,
+		args:        fs.Args(),
 	}, nil
 }
 
@@ -172,13 +173,13 @@ func buildPluginRow(p pluginmgmt.PluginInfo, harnesses []string, st term.Style) 
 		v := p.Installed[h]
 		switch state {
 		case pluginmgmt.StateOK:
-			row = append(row, st.G+"✓ "+v+st.O)
+			row = append(row, st.Glyph(term.OK)+" "+st.G+v+st.O)
 		case pluginmgmt.StateStale:
 			isStale = true
 			row = append(row, st.Y+"↑ "+v+st.O)
 		case pluginmgmt.StateMissing:
 			isMissing = true
-			row = append(row, st.R+"✗ missing"+st.O)
+			row = append(row, st.Glyph(term.Err)+" "+st.R+"missing"+st.O)
 		case pluginmgmt.StateDisabled:
 			row = append(row, st.D+"—"+st.O)
 		}
@@ -195,24 +196,20 @@ func (d Deps) runPluginsList(ctx context.Context, args []string) int {
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins list", err)
 	}
 	mgr := setup.mgr
 
 	list := mgr.ListPlugins(ctx)
 
 	if flags.jsonOutput {
-		enc := json.NewEncoder(d.Stdout)
-		enc.SetIndent("", "  ")
-		if encodeErr := enc.Encode(list); encodeErr != nil {
-			fmt.Fprintf(d.Stderr, "json encode: %v\n", encodeErr)
-			return 1
+		if encodeErr := writeJSON(d.Stdout, nonNil(list)); encodeErr != nil {
+			return d.fail("plugins list", encodeErr)
 		}
 		return 0
 	}
 
-	fmt.Fprintf(d.Stdout, "%sagents plugins — harness plugin status and lifecycle%s\n\n", st.B, st.O)
+	st.Heading(d.Stdout, "plugins", "harness plugin status and lifecycle", "")
 
 	harnesses := setup.targets
 
@@ -268,11 +265,24 @@ func (d Deps) printUpToDate(st term.Style, plugins, harnesses int, upstreamStale
 		fmt.Fprintf(d.Stdout, "  %sno newer version found in the local checkout%s\n", st.D, st.O)
 		return
 	}
-	fmt.Fprintf(d.Stdout, "  %s✓%s all %d plugins up to date across %d configured harnesses\n", st.G, st.O, plugins, harnesses)
+	fmt.Fprintf(d.Stdout, "  %s all %d plugins up to date across %d configured harnesses\n", st.Glyph(term.OK), plugins, harnesses)
+}
+
+// pruneCandidateView is one prune candidate in the -json document.
+type pruneCandidateView struct {
+	Path    string `json:"path"`
+	Harness string `json:"harness"`
+	Reason  string `json:"reason"`
+}
+
+// pruneView is the -json document of plugins prune.
+type pruneView struct {
+	DryRun     bool                 `json:"dry_run"`
+	Candidates []pruneCandidateView `json:"candidates"`
+	Removed    []string             `json:"removed"`
 }
 
 func (d Deps) runPluginsPrune(_ context.Context, args []string) int {
-	st := term.NewStyle(d.Stdout, d.Getenv)
 	flags, err := d.parsePluginsFlags("plugins prune", args)
 	if err != nil {
 		return d.flagFail(err)
@@ -280,41 +290,51 @@ func (d Deps) runPluginsPrune(_ context.Context, args []string) int {
 
 	setup, err := d.loadPluginSetup(flags)
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "plugins: %v\n", err)
-		return 1
+		return d.fail("plugins prune", err)
 	}
 	mgr := setup.mgr
 
 	candidates, err := mgr.FindPruneCandidates()
 	if err != nil {
-		fmt.Fprintf(d.Stderr, "prune search: %v\n", err)
-		return 1
+		return d.fail("plugins prune", fmt.Errorf("search: %w", err))
 	}
 
-	fmt.Fprintf(d.Stdout, "%sagents plugins prune — clean obsolete plugin caches%s\n\n", st.B, st.O)
-
-	if len(candidates) == 0 {
-		fmt.Fprintf(d.Stdout, "  %s✓%s nothing to prune\n", st.G, st.O)
-		return 0
+	// In -json mode the screen goes nowhere: stdout holds only the document.
+	out := d
+	if flags.jsonOutput {
+		out.Stdout = io.Discard
 	}
+	st := term.NewStyle(out.Stdout, d.Getenv)
+	st.Heading(out.Stdout, "plugins prune", "clean obsolete plugin caches", "")
 
-	if flags.dryRun {
+	var removed []string
+	switch {
+	case len(candidates) == 0:
+		st.Empty(out.Stdout, "nothing to prune")
+	case flags.dryRun:
 		for _, c := range candidates {
-			fmt.Fprintf(d.Stdout, "  %s[dry-run]%s would remove %s (%s, %s)\n", st.D, st.O, c.Path, c.Harness, c.Reason)
+			fmt.Fprintf(out.Stdout, "  %s[dry-run]%s would remove %s (%s, %s)\n", st.D, st.O, c.Path, c.Harness, c.Reason)
 		}
-		fmt.Fprintf(d.Stdout, "\n  %s!%s found %d prune candidate(s) (dry-run, no changes made)\n", st.Y, st.O, len(candidates))
-		return 0
+		fmt.Fprintf(out.Stdout, "\n  %s found %d prune candidate(s) (dry-run, no changes made)\n", st.Glyph(term.Warn), len(candidates))
+	default:
+		removed, err = mgr.Prune(candidates)
+		if err != nil {
+			return d.fail("plugins prune", err)
+		}
+		for _, p := range removed {
+			fmt.Fprintf(out.Stdout, "  %s removed %s\n", st.Glyph(term.OK), p)
+		}
+		fmt.Fprintf(out.Stdout, "\n  %s pruned %d obsolete plugin cache(s)\n", st.Glyph(term.OK), len(removed))
 	}
 
-	pruned, err := mgr.Prune(candidates)
-	if err != nil {
-		fmt.Fprintf(d.Stderr, "prune error: %v\n", err)
-		return 1
+	if flags.jsonOutput {
+		view := pruneView{DryRun: flags.dryRun, Candidates: []pruneCandidateView{}, Removed: nonNil(removed)}
+		for _, c := range candidates {
+			view.Candidates = append(view.Candidates, pruneCandidateView{Path: c.Path, Harness: c.Harness, Reason: c.Reason})
+		}
+		if err := writeJSON(d.Stdout, view); err != nil {
+			return d.fail("plugins prune", err)
+		}
 	}
-
-	for _, p := range pruned {
-		fmt.Fprintf(d.Stdout, "  %s✓%s removed %s\n", st.G, st.O, p)
-	}
-	fmt.Fprintf(d.Stdout, "\n  %s✓%s pruned %d obsolete plugin cache(s)\n", st.G, st.O, len(pruned))
 	return 0
 }

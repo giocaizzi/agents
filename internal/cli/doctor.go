@@ -2,7 +2,7 @@ package cli
 
 import (
 	"bytes"
-	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/giocaizzi/agents/internal/catalog"
+	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/doctor"
 	"github.com/giocaizzi/agents/internal/term"
 	usg "github.com/giocaizzi/agents/internal/usage"
@@ -36,9 +38,22 @@ func (d Deps) runDoctorBudget(args []string, now func() time.Time, budget time.D
 	flags := d.newFlags("doctor")
 	quiet := flags.Bool("q", false, "print nothing when there is nothing to report")
 	asJSON := flags.Bool("json", false, "print the findings as JSON")
+	fix := flags.Bool("fix", false, "apply the single-candidate fixes, asking before each")
+	dry := flags.Bool("n", false, "with -fix, show the diffs and write nothing")
+	yes := flags.Bool("yes", false, "with -fix, apply every single-candidate fix without asking")
 	cf := addConfigFlags(flags)
-	if err := flags.Parse(args); err != nil {
+	if err := parseInterspersed(flags, args); err != nil {
 		return d.parseFailure(flags, err)
+	}
+	if *yes && !*fix {
+		return d.usageFail("doctor", errors.New("-yes needs -fix"), "doctor", flags)
+	}
+	if *dry && !*fix {
+		return d.usageFail("doctor", errors.New("-n needs -fix"), "doctor", flags)
+	}
+	if *fix {
+		// Prompts must not run against the time budget, so -fix is not buffered.
+		return d.doctorFix(now, *quiet, *asJSON, *dry, *yes, cf)
 	}
 
 	// The worker owns its buffers and hands them over on done; after an
@@ -77,9 +92,43 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 		}
 	}
 
-	cfg, err := d.loadConfig(cf)
+	st, err := d.doctorCompute(now, note, cf)
 	if err != nil {
 		return fail(err)
+	}
+	findings, meta := st.findings, st.meta
+
+	switch {
+	case asJSON:
+		if err := writeDoctorJSON(&r.out, findings); err != nil {
+			return fail(err)
+		}
+	case quiet && !doctor.Loud(findings):
+	default:
+		limit := 0
+		if quiet {
+			limit = quietLines
+		}
+		renderDoctorKinds(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit, st.kinds)
+	}
+	return r
+}
+
+// doctorState is what one run of the checks found.
+type doctorState struct {
+	res      *config.Resolved
+	settings []doctor.Setting
+	findings []doctor.Finding
+	meta     string            // the dim text after the title
+	kinds    map[string]string // provider kind label of each checked harness
+}
+
+// doctorCompute loads the inputs and runs the checks; note reports what it
+// ignored (a bad catalog or cache).
+func (d Deps) doctorCompute(now func() time.Time, note func(string, ...any), cf *configFlags) (*doctorState, error) {
+	cfg, err := d.loadConfig(cf)
+	if err != nil {
+		return nil, err
 	}
 	cat, _, err := d.loadCatalog(cfg, "", false)
 	if err != nil {
@@ -113,44 +162,26 @@ func (d Deps) doctorWork(now func() time.Time, quiet, asJSON bool, cf *configFla
 		harnesses = snapshotHarnesses(clean)
 	}
 	harnesses = orderHarnesses(harnesses)
+	settings := doctor.Settings(cfg.Config, harnesses)
 	findings := doctor.Check(doctor.Input{
 		Catalog:   cat,
-		Settings:  doctor.Settings(cfg.Config, harnesses),
+		Settings:  settings,
 		Harnesses: harnesses,
 		Snapshots: clean,
 		HaveUsage: haveUsage,
 		Now:       at,
 	})
-
-	switch {
-	case asJSON:
-		if err := writeDoctorJSON(&r.out, findings); err != nil {
-			return fail(err)
-		}
-	case quiet && !doctor.Loud(findings):
-	default:
-		limit := 0
-		if quiet {
-			limit = quietLines
-		}
-		renderDoctor(&r.out, term.NewStyle(d.Stdout, d.Getenv), findings, meta, limit)
+	if slices.Contains(harnesses, harnessOMP) {
+		findings = append(findings, ompRoleFindings(cat, ompRoleRows(cfg))...)
 	}
-	return r
+	return &doctorState{res: cfg, settings: settings, findings: findings, meta: meta, kinds: kindLabels(cat, &cfg.Config, harnesses)}, nil
 }
 
 // writeDoctorJSON writes {"findings": [...]}, an empty list as [].
 func writeDoctorJSON(w io.Writer, findings []doctor.Finding) error {
-	if findings == nil {
-		findings = []doctor.Finding{}
-	}
-	enc := json.NewEncoder(w)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(struct {
+	return writeJSON(w, struct {
 		Findings []doctor.Finding `json:"findings"`
-	}{findings}); err != nil {
-		return fmt.Errorf("encode findings: %w", err)
-	}
-	return nil
+	}{nonNil(findings)})
 }
 
 // snapshotHarnesses is the union of the snapshots' harnesses.
@@ -189,4 +220,54 @@ func orderHarnesses(hs []string) []string {
 		return strings.Compare(a, b)
 	})
 	return out
+}
+
+// The roles that inherit default and are priced like it.
+const (
+	ompRoleSmol   = "smol"
+	ompRoleCommit = "commit"
+)
+
+// ompRoleFindings are the OMP role findings: one info finding listing the
+// unset roles, which fall back, and a warning when smol or commit is unset
+// while default is a model the catalog prices above the median, since they
+// inherit it.
+func ompRoleFindings(cat catalog.Catalog, roles []ompRole) []doctor.Finding {
+	var unset []string
+	var def string
+	for _, r := range roles {
+		switch {
+		case r.Role == "default":
+			def = r.Value
+		case r.Value == "":
+			unset = append(unset, r.Role)
+		}
+	}
+	if len(unset) == 0 {
+		return nil
+	}
+	out := make([]doctor.Finding, 1, 2)
+	out[0] = doctor.Finding{
+		Level: doctor.LevelInfo, Kind: doctor.KindOMPRoles, Harness: harnessOMP,
+		Text: "omp roles unset, so they fall back: " + strings.Join(unset, ", "),
+		Fix:  "agents harness show omp",
+	}
+	id, _, ok := doctor.LookupModel(cat, def)
+	if def == "" || !ok || !doctor.AboveMedianPrice(cat, id) {
+		return out
+	}
+	var inherit []string
+	for _, r := range []string{ompRoleSmol, ompRoleCommit} {
+		if slices.Contains(unset, r) {
+			inherit = append(inherit, r)
+		}
+	}
+	if len(inherit) == 0 {
+		return out
+	}
+	return append(out, doctor.Finding{
+		Level: doctor.LevelWarn, Kind: doctor.KindOMPRoles, Harness: harnessOMP,
+		Text: fmt.Sprintf("omp %s unset: they inherit default %s, priced above the catalog median", strings.Join(inherit, " and "), def),
+		Fix:  "set a cheaper smol model in omp",
+	})
 }

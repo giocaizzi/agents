@@ -1,0 +1,9 @@
+── /home/acme/.claude/settings.json ──
+  owner    claude
+  format   json
+  managed  1 key: permissions
+
+── /home/acme/.omp/agent/config.yml ──
+  owner    omp
+  format   yaml
+  managed  no managed keys

@@ -17,13 +17,16 @@ import (
 func renderOMP(c *config.Config, b *builder) error {
 	o := c.Harness.OMP
 	tierModel, tierEffort := sessionModel(c, config.OMP)
-	defaultModel := valueOr(o.DefaultModel, tierModel)
+	defaultModel := valueOr(valueOr(o.ModelRoles["default"], o.DefaultModel), tierModel)
 	thinkingLevel := valueOr(valueOr(o.DefaultThinkingLevel, tierEffort), c.Models.DefaultEffortLevel)
 
 	settings := map[string]any{}
-	if defaultModel != "" {
-		settings["modelRoles"] = map[string]any{"default": defaultModel}
+	roles := map[string]any{}
+	setIf(roles, "default", defaultModel)
+	for role, selector := range o.ModelRoles {
+		setIf(roles, role, selector)
 	}
+	setIfAny(settings, "modelRoles", roles)
 	setIf(settings, "defaultThinkingLevel", thinkingLevel)
 	if c.Models.ShowThinkingSummaries {
 		settings["hideThinkingBlock"] = false

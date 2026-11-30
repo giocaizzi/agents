@@ -8,9 +8,9 @@ import (
 	"io"
 	"os"
 	"runtime"
+	"runtime/debug"
 
 	"github.com/giocaizzi/agents/internal/harnesscli"
-	"github.com/giocaizzi/agents/internal/term"
 )
 
 // Deps holds the injected dependencies for the CLI.
@@ -30,6 +30,9 @@ type Deps struct {
 	// RunCommand runs an external command with the given streams (default
 	// os/exec).
 	RunCommand func(ctx context.Context, argv []string, stdin io.Reader, stdout, stderr io.Writer) error
+	// IsTTY reports whether a writer is a terminal (default term.IsTTY); it
+	// decides the TTY-only decoration of raw-body screens.
+	IsTTY func(io.Writer) bool
 }
 
 // Run dispatches subcommands with standard OS dependencies.
@@ -76,7 +79,7 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 	rest := args[1:]
 	if cmd == helpCmd {
 		fs := d.newFlags("help")
-		if err := fs.Parse(rest); err != nil {
+		if err := parseInterspersed(fs, rest); err != nil {
 			return d.parseFailure(fs, err)
 		}
 		return d.explicitHelp(ctx, fs.Args())
@@ -107,23 +110,16 @@ func (d Deps) Run(ctx context.Context, args []string) int {
 		return d.runPlugins(ctx, rest)
 	case commandVersion, "--version", "-v":
 		fs := d.newFlags(commandVersion)
-		if err := fs.Parse(rest); err != nil {
+		asJSON := fs.Bool("json", false, "print JSON")
+		if err := parseInterspersed(fs, rest); err != nil {
 			return d.parseFailure(fs, err)
 		}
-		v := d.Version
-		if v == "" {
-			v = "dev"
-		}
-		fmt.Fprintf(d.Stdout, "agents %s\n", v)
-		return 0
+		return d.printVersion(*asJSON)
 	case helpFlag, "-h":
 		d.printHelp(d.Stdout, "", nil)
 		return 0
 	default:
-		st := term.NewStyle(d.Stderr, d.Getenv)
-		fmt.Fprintf(d.Stderr, "%sunknown command: %s%s\n\n", st.R, cmd, st.O)
-		d.printHelp(d.Stderr, "", nil)
-		return 2
+		return d.usageFail("agents", fmt.Errorf("unknown command: %s", cmd), "", nil)
 	}
 }
 
@@ -131,4 +127,35 @@ func newFlags(name string) *flag.FlagSet {
 	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	return fs
+}
+
+// printVersion prints "agents <version>", or with asJSON the version, the VCS
+// commit (empty when unknown), the Go version and the platform.
+func (d Deps) printVersion(asJSON bool) int {
+	v := d.Version
+	if v == "" {
+		v = "dev"
+	}
+	if !asJSON {
+		fmt.Fprintf(d.Stdout, "agents %s\n", v)
+		return exitOK
+	}
+	out := struct {
+		Version string `json:"version"`
+		Commit  string `json:"commit"`
+		Go      string `json:"go"`
+		OS      string `json:"os"`
+		Arch    string `json:"arch"`
+	}{Version: v, Go: runtime.Version(), OS: d.GOOS, Arch: runtime.GOARCH}
+	if info, ok := debug.ReadBuildInfo(); ok {
+		for _, s := range info.Settings {
+			if s.Key == "vcs.revision" {
+				out.Commit = s.Value
+			}
+		}
+	}
+	if err := writeJSON(d.Stdout, out); err != nil {
+		return d.fail(commandVersion, err)
+	}
+	return exitOK
 }

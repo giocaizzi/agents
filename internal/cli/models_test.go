@@ -18,6 +18,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/go-cmp/cmp"
+
 	"github.com/giocaizzi/agents/internal/catalog"
 	"github.com/giocaizzi/agents/internal/config"
 )
@@ -277,7 +279,7 @@ func TestModelsRouting(t *testing.T) {
 		if code := d.Run(ctx, []string{"models", "bogus"}); code != 2 {
 			t.Fatalf("exit %d, want 2", code)
 		}
-		if !strings.Contains(stderr.String(), "unknown models subcommand: bogus") {
+		if !strings.Contains(stderr.String(), "✗ models: unknown subcommand: bogus") {
 			t.Errorf("stderr: %q", stderr.String())
 		}
 	})
@@ -338,7 +340,7 @@ func TestModelsShow(t *testing.T) {
 		},
 		{name: "-file wins over the cache dir", cacheFile: "models-invalid.json", fileFlag: "models.json", wantStdout: opus},
 		{name: "invalid file lists the errors", fileFlag: "models-invalid.json", wantCode: 1, wantStderr: "anthropic/does-not-exist"},
-		{name: "missing -file", fileFlag: "none", wantCode: 1, wantStderr: "error:"},
+		{name: "missing -file", fileFlag: "none", wantCode: 1, wantStderr: "✗ models:"},
 		{name: "no cache file and no providers", wantCode: 1, wantStderr: "models.catalog.providers"},
 	}
 	for _, tt := range tests {
@@ -498,7 +500,7 @@ func TestModelsSyncPersistent500Exits1AndWritesNothing(t *testing.T) {
 			if code != 1 {
 				t.Fatalf("exit %d, want 1", code)
 			}
-			if !strings.HasPrefix(stderr.String(), "error:") || !strings.Contains(stderr.String(), "500") || !strings.Contains(stderr.String(), path) {
+			if !strings.HasPrefix(stderr.String(), "✗ models sync:") || !strings.Contains(stderr.String(), "500") || !strings.Contains(stderr.String(), path) {
 				t.Errorf("stderr: %q", stderr.String())
 			}
 			if !bytes.Equal(mustRead(t, file), before) {
@@ -654,5 +656,107 @@ func TestModelsSyncOtherSchemaExits1WithoutFetching(t *testing.T) {
 	}
 	if n := len(srv.log()); n != 0 {
 		t.Errorf("%d requests for a catalog of another schema", n)
+	}
+}
+
+func TestModelsScreenGolden(t *testing.T) {
+	t.Parallel()
+	d, stdout, stderr := testDeps()
+	args := append([]string{"models"}, fileArgs(t, "models.json")...)
+	if code := d.Run(t.Context(), args); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	assertGolden(t, "screen_models", stdout.String())
+}
+
+func TestModelsSyncScreenGolden(t *testing.T) {
+	t.Parallel()
+	srv := newFakeServer(t)
+	_, file, _ := repoDir(t, "models.json")
+	d, stdout, stderr := testDeps()
+	if code := d.syncModels(t.Context(), plainOpts(t, file), srv.endpoints(), fixedNow); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	assertGolden(t, "screen_models_sync", stdout.String())
+}
+
+func TestModelsJSON(t *testing.T) {
+	t.Parallel()
+	d, stdout, stderr := testDeps()
+	args := append([]string{"models", "-json"}, fileArgs(t, "models.json")...)
+	if code := d.Run(t.Context(), args); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if !json.Valid(stdout.Bytes()) {
+		t.Fatalf("not one JSON document: %q", stdout)
+	}
+	var got modelsView
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Tiers) != len(catalog.Tiers()) || got.SyncedAt == "" {
+		t.Errorf("view = %+v", got)
+	}
+	var models int
+	for _, tv := range got.Tiers {
+		models += len(tv.Models)
+	}
+	if models == 0 || stderr.Len() != 0 {
+		t.Errorf("models = %d, stderr %q", models, stderr)
+	}
+}
+
+func TestModelsJSONEmptyListsAreArrays(t *testing.T) {
+	t.Parallel()
+	out, err := json.Marshal(buildModelsView(catalog.Catalog{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "null") {
+		t.Errorf("empty catalog view has null: %s", out)
+	}
+}
+
+func TestModelsJSONFailureLeavesStdoutEmpty(t *testing.T) {
+	t.Parallel()
+	d, stdout, stderr := testDeps()
+	if code := d.Run(t.Context(), []string{"models", "-json", "-file", filepath.Join(t.TempDir(), "none.json")}); code != 1 {
+		t.Fatalf("exit %d, want 1", code)
+	}
+	if stdout.Len() != 0 || stderr.Len() == 0 {
+		t.Errorf("stdout %q, stderr %q", stdout, stderr)
+	}
+}
+
+func TestModelsSyncJSON(t *testing.T) {
+	t.Parallel()
+	srv := newFakeServer(t)
+	_, file, _ := repoDir(t, "models.json")
+	d, stdout, stderr := testDeps()
+	opts := plainOpts(t, file)
+	opts.json = true
+	if code := d.syncModels(t.Context(), opts, srv.endpoints(), fixedNow); code != 0 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	if !json.Valid(stdout.Bytes()) {
+		t.Fatalf("not one JSON document: %q", stdout)
+	}
+	var got syncView
+	if err := json.Unmarshal(stdout.Bytes(), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := syncView{
+		Models: 3, Arena: "2026-11-05",
+		Untiered: []untieredView{
+			{ID: "anthropic/claude-sonnet-5-5", Reason: catalog.ReasonNoRanking},
+			{ID: "openai/gpt-6-luna", Reason: catalog.ReasonNoRanking},
+		},
+		Stale: []string{},
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
+		t.Errorf("sync -json (-want +got):\n%s", diff)
+	}
+	if !strings.Contains(stdout.String(), `"stale": []`) {
+		t.Errorf("stale is not []: %s", stdout)
 	}
 }

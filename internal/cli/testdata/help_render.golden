@@ -14,16 +14,18 @@ OPTIONS
     	print only the targets of this harness
   -harnesses string
     	comma-separated harnesses to configure (overrides $AGENTS_HARNESSES)
+  -json
+    	print the targets as JSON
   -profile string
     	profile to select (overrides $AGENTS_PROFILE and the profile key)
   -h, --help
     Show this help and exit.
 
 DEFAULTS
-  Prints each target path and the keys agents manages in it; -harness limits the output to one harness.
+  Prints each target path and the keys agents manages in it, without writing; -full prints the managed content (secrets redacted); -harness limits the output to one harness; -json prints {"schema_version", "targets"}. On a terminal each target gets a header block; piped, the plain header lines and the raw body are unchanged.
 
 ENVIRONMENT
   AGENTS_CONFIG: config file; AGENTS_PROFILE: profile; AGENTS_HARNESSES: harnesses; XDG_CONFIG_HOME (Windows APPDATA): config directory.
 
 EXAMPLES
-  agents render -harness claude
+  agents render -harness claude -json

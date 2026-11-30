@@ -1,0 +1,21 @@
+agents config show
+
+  files                   <tmp>/config.toml
+  profile                 none
+  harnesses (configured)  claude, codex
+
+schema_version = 1
+harnesses = ['claude', 'codex']
+
+[models]
+default = 'main'
+
+[models.tiers]
+[models.tiers.main]
+claude = 'm1'
+
+[instructions]
+dir = '<tmp>/.config/agents/instructions'
+
+[install]
+enabled = true

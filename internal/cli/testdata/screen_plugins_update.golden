@@ -1,0 +1,11 @@
+agents plugins update — sync and lifecycle across harnesses
+
+  PLUGIN       UPSTREAM  CLAUDE
+  dev-tools    1.1.0     ↑ 1.0.0
+  foundations  1.0.0     —
+
+  [dry-run] claude: would update dev-tools 1.0.0 → 1.1.0
+      claude plugin marketplace update acme-harness
+      claude plugin update dev-tools@acme-harness
+
+  would update 1 harness(es)

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,8 @@ type jnode struct {
 	end      int
 	closeAt  int // objects: offset of the closing brace
 	members  []jmember
-	trailing bool // objects: the last member is followed by a comma
+	items    []jnode // arrays: the elements
+	trailing bool    // objects: the last member is followed by a comma
 }
 
 type jmember struct {
@@ -27,24 +29,31 @@ type jmember struct {
 }
 
 type jparser struct {
-	src string
-	i   int
+	src      string
+	i        int
+	comments [][2]int // spans of the comments skipped
 }
 
 // parseJSONSpans parses JSON or JSONC text (comments and trailing commas
 // allowed) into a span tree.
 func parseJSONSpans(src string) (*jnode, error) {
+	n, _, err := scanJSON(src)
+	return n, err
+}
+
+// scanJSON is parseJSONSpans that also returns the span of every comment.
+func scanJSON(src string) (*jnode, [][2]int, error) {
 	p := &jparser{src: src}
 	p.skip()
 	n, err := p.value()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	p.skip()
 	if p.i != len(src) {
-		return nil, errors.New("data after the top-level value")
+		return nil, nil, errors.New("data after the top-level value")
 	}
-	return &n, nil
+	return &n, p.comments, nil
 }
 
 // skip moves past blanks and comments.
@@ -55,14 +64,19 @@ func (p *jparser) skip() {
 		case isSpace(c):
 			p.i++
 		case c == '/' && strings.HasPrefix(p.src[p.i:], "//"):
+			from := p.i
 			p.i = lineEnd(p.src, p.i)
+			p.comments = append(p.comments, [2]int{from, p.i})
 		case c == '/' && strings.HasPrefix(p.src[p.i:], "/*"):
+			from := p.i
 			idx := strings.Index(p.src[p.i+2:], "*/")
 			if idx < 0 {
 				p.i = len(p.src)
+				p.comments = append(p.comments, [2]int{from, p.i})
 				return
 			}
 			p.i += idx + 4
+			p.comments = append(p.comments, [2]int{from, p.i})
 		default:
 			return
 		}
@@ -193,9 +207,11 @@ func (p *jparser) array() (jnode, error) {
 		if needClose {
 			return n, fmt.Errorf("unexpected %q at offset %d", p.src[p.i], p.i)
 		}
-		if _, err := p.value(); err != nil {
+		item, err := p.value()
+		if err != nil {
 			return n, err
 		}
+		n.items = append(n.items, item)
 		p.skip()
 		needClose = true
 		if p.i < len(p.src) && p.src[p.i] == ',' {
@@ -444,27 +460,75 @@ func (p *jsonPatcher) replaceInterior(n *jnode, items []string, child, indent st
 	p.add(from, to, text)
 }
 
-// maskJSON replaces the value of every key that managed rejects with a
-// marker, so a diff of the result shows the structure without the values.
-func maskJSON(src string, managed func(path []string) bool) (string, error) {
-	root, err := parseJSONSpans(src)
+// maskJSON masks the values of src through m, so a diff of the result shows
+// the structure without the values. Array elements have the index as the last
+// path element; keys are never touched.
+func maskJSON(src string, m scalarMasker) (string, error) {
+	root, comments, err := scanJSON(src)
 	if err != nil {
 		return "", fmt.Errorf("scan json: %w", err)
 	}
-	var edits []edit
-	var walk func(n *jnode, path []string)
-	walk = func(n *jnode, path []string) {
-		for i := range n.members {
-			m := &n.members[i]
-			p := append(append([]string(nil), path...), m.key)
-			switch {
-			case m.val.kind == '{':
-				walk(&m.val, p)
-			case !managed(p):
-				edits = append(edits, edit{m.val.start, m.val.end, `"` + unmanagedMark + `"`})
+	edits := commentEdits(src, comments, m)
+	var node func(v *jnode, path []string)
+	node = func(v *jnode, path []string) {
+		if v.kind == '{' {
+			for i := range v.members {
+				mem := &v.members[i]
+				node(&mem.val, appendPath(path, mem.key))
+			}
+			return
+		}
+		if mk := m.path(path); mk != "" {
+			edits = append(edits, edit{v.start, v.end, `"` + mk + `"`})
+			return
+		}
+		switch {
+		case v.kind == '[':
+			for i := range v.items {
+				node(&v.items[i], appendPath(path, strconv.Itoa(i)))
+			}
+		case src[v.start] == '"':
+			edits = appendJSONString(edits, src, v, path, m)
+		default:
+			if mk := m.scalarMark(path, src[v.start:v.end]); mk != "" {
+				edits = append(edits, edit{v.start, v.end, `"` + mk + `"`})
 			}
 		}
 	}
-	walk(root, nil)
+	node(root, nil)
 	return applyEdits(src, edits)
+}
+
+// appendJSONString appends the edit that masks the string scalar v, if any.
+func appendJSONString(edits []edit, src string, v *jnode, path []string, m scalarMasker) []edit {
+	var s string
+	if json.Unmarshal([]byte(src[v.start:v.end]), &s) != nil {
+		return edits
+	}
+	if out, whole := m.str(path, s); whole {
+		return append(edits, edit{v.start, v.end, `"` + out + `"`})
+	} else if out != s {
+		return append(edits, edit{v.start, v.end, `"` + jsonInner(out, false) + `"`})
+	}
+	return edits
+}
+
+// commentEdits returns the edits that mask the comments of src, given by
+// their spans.
+func commentEdits(src string, comments [][2]int, m scalarMasker) []edit {
+	if m.comment == nil {
+		return nil
+	}
+	var edits []edit
+	for _, c := range comments {
+		if out := m.comment(src[c[0]:c[1]]); out != src[c[0]:c[1]] {
+			edits = append(edits, edit{c[0], c[1], out})
+		}
+	}
+	return edits
+}
+
+// appendPath returns path followed by key, in a new slice.
+func appendPath(path []string, key string) []string {
+	return append(append(make([]string, 0, len(path)+1), path...), key)
 }

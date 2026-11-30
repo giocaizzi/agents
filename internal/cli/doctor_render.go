@@ -19,9 +19,15 @@ const tierCol = 9
 // With limit > 0 it is the quiet report instead: only the loud lines, at most
 // limit of them, then a dim line counting the rest.
 func renderDoctor(w io.Writer, st term.Style, findings []doctor.Finding, meta string, limit int) {
-	fmt.Fprintf(w, "%sagents doctor — models, accounts and capacity%s   %s%s%s\n\n", st.B, st.O, st.D, sanitize(meta), st.O)
+	renderDoctorKinds(w, st, findings, meta, limit, nil)
+}
+
+// renderDoctorKinds is renderDoctor with the provider kind label of each
+// harness (see harnessProviderKind), shown after its name in a group title.
+func renderDoctorKinds(w io.Writer, st term.Style, findings []doctor.Finding, meta string, limit int, kinds map[string]string) {
+	st.Heading(w, "doctor", "models, accounts and capacity", sanitize(meta))
 	if len(findings) == 0 {
-		fmt.Fprintf(w, "  %s✓%s nothing to report\n", st.G, st.O)
+		st.Empty(w, "nothing to report")
 		return
 	}
 
@@ -71,15 +77,24 @@ func renderDoctor(w io.Writer, st term.Style, findings []doctor.Finding, meta st
 	}
 	for _, g := range harnessGroups(orderHarnesses(names), byHarness) {
 		gap()
-		heads := make([]string, len(g))
-		for j, h := range g {
-			heads[j] = sanitize(h)
-		}
-		fmt.Fprintf(w, "%s%s%s\n", st.B, strings.Join(heads, " · "), st.O)
+		fmt.Fprintf(w, "%s%s%s\n", st.B, groupTitle(g, kinds), st.O)
 		for _, f := range byHarness[g[0]] {
 			fmt.Fprintln(w, findingLine(st, f, "  "))
 		}
 	}
+}
+
+// groupTitle is the names of a harness group, each followed by its provider
+// kind label when it has one.
+func groupTitle(g []string, kinds map[string]string) string {
+	heads := make([]string, len(g))
+	for i, h := range g {
+		heads[i] = sanitize(h)
+		if k := kinds[h]; k != "" {
+			heads[i] += ": " + sanitize(k)
+		}
+	}
+	return strings.Join(heads, " · ")
 }
 
 // renderQuiet writes at most limit loud lines, then a dim line counting the rest.
@@ -237,7 +252,7 @@ func sameFindings(a, b []doctor.Finding) bool {
 func marker(st term.Style, l doctor.Level) string {
 	switch l {
 	case doctor.LevelWarn:
-		return st.Y + "!" + st.O
+		return st.Glyph(term.Warn)
 	case doctor.LevelSuggest:
 		return st.G + "↑" + st.O
 	case doctor.LevelInfo:

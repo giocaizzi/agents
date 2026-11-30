@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/finding"
 )
 
@@ -115,6 +116,33 @@ func TestModelsTiersText(t *testing.T) {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}
+	}
+}
+
+func TestModelsTiersScreenGolden(t *testing.T) {
+	t.Parallel()
+	d, out, errOut, file := tiersDeps(t, true)
+	if code := d.Run(context.Background(), []string{"models", "tiers", "-file", file}); code != exitOK {
+		t.Fatalf("exit %d: %s", code, errOut)
+	}
+	assertGolden(t, "screen_models_tiers", out.String())
+}
+
+func TestModelsTiersEmptySlices(t *testing.T) {
+	t.Parallel()
+	rep := buildTiersReport(&config.Resolved{}, nil)
+	var b bytes.Buffer
+	if err := writeJSON(&b, rep); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(b.String(), "null") {
+		t.Errorf("empty report has null:\n%s", b.String())
+	}
+	b.Reset()
+	d := Deps{Stdout: &b, Getenv: func(string) string { return "" }}
+	printTiers(d, rep)
+	if !strings.Contains(b.String(), "none") {
+		t.Errorf("empty state lacks the none line:\n%s", b.String())
 	}
 }
 

@@ -5,10 +5,11 @@ USAGE
 
 COMMANDS
   list         Inspect configured plugins
+  show         Show the plugin configuration and registry, or one plugin
   update       Update plugins across harnesses
   prune        Prune plugins across harnesses
 
 DEFAULTS
-  Without a subcommand, lists plugins.
+  Without a subcommand, lists plugins (plugins list); plugins show shows the plugins config and registry, or one plugin.
 
 Use agents help <command> for command-specific help.

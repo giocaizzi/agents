@@ -230,3 +230,11 @@ func TestRenderDoctorQuietCollapsesHarnesses(t *testing.T) {
 		t.Errorf("quiet lines (-want +got):\n%s", diff)
 	}
 }
+
+func TestScreenDoctorGolden(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	kinds := map[string]string{"claude": "single", "codex": "single", "pi": "mixed (2 providers)"}
+	renderDoctorKinds(&buf, term.Style{}, sampleFindings(), "(live)", 0, kinds)
+	assertGolden(t, "screen_doctor", buf.String())
+}

@@ -1,14 +1,16 @@
-agents models — Display model tiers (default) or sync data
+agents models — Show model tiers (default), the models config, or sync data
 
 USAGE
   agents models [command]
 
 COMMANDS
+  show         Show the models config, session models and OMP roles
+  list         Display model tiers (alias of bare models)
   tiers        Show which model each tier and agent gets per harness
   sync         Refresh model data and recompute tiers
 
 DEFAULTS
-  Without a subcommand, displays the model tier list from the model catalog cache.
+  Without a subcommand, displays the model tier list from the model catalog cache (models list is an alias of it); models show shows the models config, session models and OMP roles.
 
 ENVIRONMENT
   AGENTS_CONFIG: config file; AGENTS_PROFILE: profile; AGENTS_HARNESSES: harnesses; XDG_CONFIG_HOME (Windows APPDATA): config directory. XDG_CACHE_HOME (Windows LOCALAPPDATA): model catalog cache.

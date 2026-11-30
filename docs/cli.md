@@ -16,7 +16,7 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 
 - Put options after the command path and before positional arguments: `agents apply -n`. Flags belong to their command; the only root aliases are `-h`/`--help` and `-v`/`--version`.
 - Value flags accept `-file x` or `-file=x`. Booleans default to false and are given as `-n` or `-n=true`.
-- Parsing stops at the first positional argument or `--`. For `mcp add`, options precede the server name; everything after the executable is forwarded to the server unchanged, `--help` included.
+- Flags may come before, between or after positional arguments (`agents harness install claude -n`); a flag that takes a value consumes the next argument even when it starts with `-`. `--` ends the flags, and a lone `-` is a positional argument. `mcp add` keeps its own rule: options precede the server name, and everything after the executable is forwarded to the server unchanged, `--help` included.
 - Commands that load the config share `-file <path>` (`.toml`, `.yaml` or `.yml`; `-` reads stdin), `-format toml|yaml` (stdin only, default `toml`), `-profile <name>` and `-harnesses a,b`. File, profile and harness flags override `AGENTS_CONFIG`, `AGENTS_PROFILE` and `AGENTS_HARNESSES`.
 
 | Exit | Meaning |
@@ -25,13 +25,37 @@ Leaf help is built from the parser that runs the command, so it cannot drift fro
 | 1 | Error findings, a refused target, a failed operation, or live file drift reported by `check -live` |
 | 2 | Usage error: unknown command, bad or missing flag, wrong argument count |
 
+Fatal errors print `✗ <command>: <message>` on stderr; with `-json` stdout stays empty. Streams, glyphs, colour and the `-json` conventions are in [Output](#output).
+
 `models`, `doctor`, `usage` and `harness status` are advisory: they report and do not fail on a finding. Config load errors still fail config-reading commands. CLI ownership drift (`drift remove <harness>`) does not fail an operation.
+
+## Output
+
+Every command prints one of two forms: a pretty screen for people, or, where the command has `-json`, one JSON document for scripts.
+
+- **Streams.** stdout carries the screen or exactly one JSON document and nothing else. Diagnostics, warnings and fatal errors go to stderr as text, in both forms. A failure before the document exists leaves stdout empty. Exit codes are the same in both forms (see the table above); findings are data inside the document and set exit 1 as in text mode.
+- **Glyphs.** `✓` ok, `!` warning, `✗` error, `–` skipped, `i` info. A glyph is never the only signal: the words next to it say the same.
+- **Colour.** One meaning per hue: blue for structure (headings, section titles), mauve for identifiers (names, accounts), green ok, yellow warning, red error, cyan for hints and next steps, dim for secondary text.
+- **`NO_COLOR`** turns colour off and keeps the glyphs. **`TERM=dumb`** also switches to ASCII glyphs (`ok`, `!`, `x`, `-`). A non-terminal stdout (a pipe, a file) gets no colour.
+- **Raw bodies stay raw.** `render`, `prompt show`, `config show`, `config schema` and `init -print` print file or document bodies; piped, their bytes are identical to what is written to disk. The header blocks of `render` appear on a terminal only.
+- **Fatal errors** print `✗ <command>: <message>` on stderr.
+
+### `-json`
+
+`-json` is the same flag on every command that has it (`--json` also works). Conventions:
+
+- The top level is an object, never a bare array, with named lists (`findings`, `servers`, `targets`).
+- Keys are `snake_case`, indented two spaces, with a trailing newline. Empty lists are `[]`, never `null`.
+- Timestamps are RFC 3339 in UTC; durations are integer seconds; percentages are numbers from 0 to 100.
+- `usage`, `render`, `apply` and `mcp sync` carry an integer `schema_version`, because their payloads are persisted or parsed by other tools.
+- The document carries exactly what text mode prints, nothing more. Values that can hold a secret (MCP `env` and `headers`, OAuth values, `${VAR}` expansions) are redacted in both forms; a secret is redacted at its position (always), and a literal one of at least 8 characters also inside the items of a server's `args` and inside its URL, in diffs, `render`, `mcp sync -n`, `mcp list` and `mcp show`; nothing else is rewritten (keys, commands, server names and paths stay), and the threshold counts characters, not bytes. Three marks stand in for a value and never reveal it: `«redacted»` (a secret that is unchanged, or the old side of one that changed), `«redacted, changed»` (the new side of a secret whose value changed, so a rotation shows the key in a diff) and `«removed»` (the old value of a key dropped from the config). `config show` is the exception: in every form (TOML, `-origin`, `-json`) it is the raw view of your config and prints literal values unredacted, as it always has.
+- Before 1.0, fields are only added, never renamed or removed, as a convention rather than a promise; a breaking change is named in the release notes. Why one convention: [design.md](design.md#one-json-convention).
 
 ## Commands
 
 ### `check`
 
-Validates the resolved config (schema version, harness names, declared layers and tiers, MCP server shape, OAuth values), the plugin registry and the model assignments, and renders every target to report warnings (skipped entries). A key set in the config that a selected harness ignores is reported once per key: info when the harness has no such setting, a warning when it has one that `agents` does not write yet ([feature matrix](features.md)). Findings are errors, warnings or info; only errors give exit 1.
+Validates the resolved config (schema version, harness names, declared layers and tiers, MCP server shape, OAuth values), the plugin registry and the model assignments, and renders every target to report warnings (skipped entries). A key set in the config that a selected harness ignores is reported once per key: info when the harness has no such setting, a warning when it has one that `agents` does not write yet ([feature matrix](features.md)). Findings are errors, warnings or info; only errors give exit 1. The screen is headed `agents check — <config path>`, with the findings grouped under Errors, Warnings and Notes and a summary line; a clean config shows `✓ config ok`.
 
 | Flag | Meaning |
 |---|---|
@@ -50,11 +74,17 @@ Bare `agents config` is `config show`.
 | Command | Meaning |
 |---|---|
 | `config show [-json] [-origin]` | Print the resolved config as TOML (or JSON). `-origin` appends the layer that set each key (`default`, a file path, `os darwin`, `profile work`, `env AGENTS_PROFILE`, `flag -profile`, `auto-detect`) |
-| `config init [-format toml\|yaml] [-force] [-print] [-file path]` | Write a starter (mode `0600`) with the schema comment, schema version and detected harnesses, plus commented examples. Default format is TOML (`config.toml`); `-format yaml` writes `config.yaml`, and a `.yaml`/`.yml` path in `-file` or `AGENTS_CONFIG` implies YAML. Existing files are kept unless `-force` is set; `-print` writes to stdout without touching disk |
+| `config list [-json]` | List the configuration layers, lowest precedence first: each config file read (path, format), then the OS overlay, profile, environment and flag layers that set keys, with the number of keys each contributed to the resolved config, plus the declared profiles (`✓` for the selected one). Headed `agents config list — layers`; without a config file it points to `agents config init` (exit 0). `-json` prints `{"layers": [{"layer", "kind", "path", "format", "keys"}], "profiles": [{"name", "selected"}]}`; `kind` is `file`, `os`, `profile`, `env` or `flag` |
+| `config init [-format toml\|yaml] [-force] [-print] [-file path]` | Write a starter (mode `0600`) with the schema comment, schema version and detected harnesses, plus commented examples; it then prints the config path, harnesses and format and the next step, `agents check` (`-print` stays the raw starter). Default format is TOML (`config.toml`); `-format yaml` writes `config.yaml`, and a `.yaml`/`.yml` path in `-file` or `AGENTS_CONFIG` implies YAML. Existing files are kept unless `-force` is set; `-print` writes to stdout without touching disk |
+| `config edit [-file path]` | Open the active config file (`-file`, else `AGENTS_CONFIG`, else the one default file) in your [editor](#editor), then run the validation of `agents check` on it and show the findings under `agents config edit — <path>` (exit 1 on errors). Fails with a hint to run `config init` when no file exists, and with the usual error when two default files conflict. A file that does not load still opens; the load error is shown afterwards. An editor that exits non-zero fails with its error and skips validation. agents never rewrites the file; interactive only, no `-json` |
 | `config schema` | Print the JSON Schema generated from the running binary. The committed copy is [`schema/config.schema.json`](../schema/config.schema.json); a test fails when they differ |
-| `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
+| `config features [-harnesses a,b] [-json]` | Print the [feature matrix](features.md): one row per config key, one column per harness (`✓`, `-`, `planned`, coloured on a terminal, with a legend). Reads no configuration. `-json` prints `{"harnesses": [...], "features": [...]}` with the target or evidence of every cell |
 
-`config init -format yaml` rejects a named path without a `.yaml` or `.yml` extension, including a path from `AGENTS_CONFIG`, so the starter is loadable by its filename. `config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header. There is no `-yaml` output flag or conversion command.
+`config init -format yaml` rejects a named path without a `.yaml` or `.yml` extension, including a path from `AGENTS_CONFIG`, so the starter is loadable by its filename. `config init` refuses to create a conflicting default config alongside another format in the config directory, including with `-force`; that flag only overwrites the same file. `config show` prints resolved TOML or JSON regardless of input format, and keeps its `# files:` header when piped. On a terminal it prints a heading, a block of the files, profile and harnesses, and the TOML body with syntax colours (table headers, keys, strings, comments, numbers); `-json` and `-origin` are unchanged. There is no `-yaml` output flag or conversion command.
+
+#### Editor
+
+`config edit` and `prompt edit` run `$VISUAL`, else `$EDITOR`, split on whitespace with the file path appended (for example `VISUAL="acme-edit --wait"`). With neither set it fails with a hint naming both. `prompt edit` first uses `instructions.edit_command` when set, which overrides both.
 
 ### `harness`
 
@@ -62,19 +92,31 @@ Bare `agents harness` is `harness status`.
 
 | Command | Meaning |
 |---|---|
-| `harness status [-json]` | One row per harness: selection (`yes`, `no` or `detected`), source (`agents`, `user`, `app` or `missing`), path, version, configured/default method and recorded method. Config selection flags apply |
+| `harness status [-json]` | One row per harness: provider kind (`single`, or `mixed (n providers)`; see below), selection (`yes`, `no` or `detected`), source (`agents`, `user`, `app` or `missing`), path, version, configured/default method and recorded method. Config selection flags apply |
+| `harness list [-json]` | Alias of `harness status` (same function, flags and `-json` document) |
+| `harness show [-json] [harness]` | Without a name, the resolved `harness` and `install` config sections with their origin. With a name (any known harness; an unknown one is a usage error, exit 2): `Config` (`harness.<name>`, `install.method.<name>` and the install keys that are not per harness), `CLI` (the status row as key/value lines, `provider` first), `Native files` (path, format and managed key count of each file `render` would write for it, no content) and, for `omp`, `OMP roles` (every OMP model role: the value agents writes and its origin, or `unset` with what OMP falls back to, a note). `-json` prints `{"harness","provider_kind","providers":[],"config","cli","targets":[{"path","format","managed_keys"}],"omp_roles":[{"role","value","origin","falls_back_to","note"}]}` for a name (`omp_roles` is `[]` for any other harness), `{"harnesses":[...]}` (one such object per selected harness) without. `harness.<name>.settings` (native settings passed through as-is) is shown as configured, unredacted. |
 | `harness install [-n] [-method m] <harness>...` | Install named CLIs regardless of selection or `install.enabled`. `-method` overrides the configured method for this run; `-n` previews without installing or writing state |
 | `harness remove [-n] <harness>...` | Remove only CLIs agents installed and still owns; `-n` previews without removing or writing state |
 
-`status -json` prints `{"harnesses":[...]}`; each entry has `name`, `selected`, `installable`, `source`, `path`, `version`, `method` and `recorded_method`. A version that cannot be read is `unknown`. Status is advisory; a missing CLI does not cause failure.
+`status` prints a heading and an aligned table (`HARNESS PROVIDER SELECTED SOURCE VERSION METHOD PATH`, `—` for an empty cell, `✓` for a selected harness and a dim `–` row for an unselected one); a `RECORDED_METHOD` column appears only when a recorded method differs from the method. `status -json` prints `{"harnesses":[...]}`; each entry has `name`, `provider`, `selected`, `installable`, `source`, `path`, `version`, `method` and `recorded_method`. A version that cannot be read is `unknown`. Status is advisory; a missing CLI does not cause failure.
 
-`install` leaves a present CLI alone and prints `present <harness> user` or `present <harness> agents` (exit 0). `remove` refuses a user-installed CLI with `refused remove <harness>` (exit 1); a missing CLI with no state entry needs no action. An unknown name, or `vscode` passed to install/remove, is a usage error (exit 2). VS Code is an application agents only detects; `antigravity` refers to the Antigravity CLI, not its desktop application.
+The provider kind says how many billing (account) providers serve a harness's models: a provider here is the account that pays for the model, not the lab that made it. `single`: `claude` (anthropic), `codex` (openai), `antigravity` (google), `copilot` and `vscode` (github-copilot, one account that serves models of several catalog providers). `mixed`: `opencode`, `pi` and `omp`, which run models of any provider; the label counts the distinct providers of the models configured for the harness (its tiers and session model, read from the catalog or a `<provider>/` prefix), and is plain `mixed` when none is configured. `show -json` lists them in `providers`.
+
+`install` and `remove` print a heading, one line per action (`✓` done, `!` drift, `✗` error or refused, `[dry-run]` with `-n`, followed by the commands that would run) and a dim count line. They have no `-json`. `install` leaves a present CLI alone and prints `present <harness> user` or `present <harness> agents` (exit 0). `remove` refuses a user-installed CLI with `refused remove <harness>` (exit 1); a missing CLI with no state entry needs no action. An unknown name, or `vscode` passed to install/remove, is a usage error (exit 2). VS Code is an application agents only detects; `antigravity` refers to the Antigravity CLI, not its desktop application.
 
 See [install.md](install.md) for OS defaults, allowed methods and removal paths. Native installers are fetched from fixed HTTPS vendor URLs and run as files, never shell pipelines, with empty stdin. Installer stdout and stderr go to agents' stderr; each action has a 15-minute timeout. Package-manager methods need the corresponding manager on `PATH`.
 
 ### `render`
 
 Prints each target path with its owner and format and, on the next line, the top-level keys `agents` manages in it, without writing anything. `-full` prints the managed content of each target instead (secrets redacted). `-harness <name>` limits the output to one harness.
+
+| Flag | Meaning |
+|---|---|
+| `-harness <name>` | Only the targets of this harness |
+| `-full` | Print the managed content of each target (secrets redacted) |
+| `-json` | Print `{"schema_version":1,"targets":[{"path","owner","format","check_only","managed_keys":[...],"content"}]}`. `content` is present only with `-full`, exactly the redacted text the text mode prints |
+
+On a terminal each target gets a `── <path> ──` header with `owner`, `format` and `managed` lines (`mode  check only` for a check-only target), followed, with `-full`, by the raw body. When stdout is not a terminal the output is the plain one-line `# <path> (<owner>, <format>)` header, the summary line and the raw body, byte for byte as before, so pipes and redirects stay copy-pasteable. `NO_COLOR` removes colour only, not the header block.
 
 For OMP, `autonomy.ask_timeout = "60s"` renders native `ask.timeout: 60`; fractional durations retain fractional seconds and `"0"` disables the timeout. An empty value leaves it unmanaged. A malformed duration fails rendering with an `autonomy.ask_timeout` error (exit 1), rather than silently ignoring it. Explicit native settings override a valid shared value; see the [configuration reference](config.md#autonomy) for details.
 
@@ -86,25 +128,32 @@ Installs missing CLIs for explicitly selected harnesses, writes native files, th
 |---|---|
 | `-n` | Preview installer/removal commands and native file diffs; change nothing and write no state |
 | `-prune` | Enable `install.prune` for this run: remove agents-installed CLIs no longer selected |
+| `-json` | Print one JSON document instead of the screen (below) |
 
 Pruning requires an explicit `harnesses` list and is refused with `error prune` (exit 1) for auto-detection or when `-harnesses` narrows the run. Install/file work still proceeds. Failures do not stop other harnesses or file targets; any `error` or `refused` result gives exit 1.
 
-Stdout action lines use stable first words; warnings, error causes and installer output go to stderr:
+Stdout is one result screen, shared with `mcp sync`: a `Harness CLIs` section with one glyph row per CLI action (`✓ installed claude npm 2.1.0`, `i would install ...` with `-n` followed by the commands that would run, `! drift`, `✗ refused remove`, `✗ error install claude`), a `Native files` section with one row per target, and a count footer such as `2 changed · 1 unchanged · 1 refused`. With `-n` the heading carries a dim `dry run` and each changed target is followed by its diff. Warnings, error causes and installer output go to stderr.
 
-| Line | Meaning |
+| Native file row | Meaning |
 |---|---|
-| `create <path>`, `update <path>`, `unchanged <path>` | Native file created, changed or already current |
-| `delete <path>` | A file agents made is no longer produced |
-| `drift <path>` | A check-only target differs, or an edited retired text file is kept and forgotten |
-| `refused <path>` | A symlinked file target is refused |
-| `error <path>` | Native file operation failed |
-| `install <harness> <method> [<version>]` | CLI installed, or would be installed with `-n` |
-| `remove <harness> <method>` | CLI removed, or would be removed with `-n` |
-| `drift remove <harness>` | CLI ownership no longer matches; entry forgotten, CLI left alone (exit 0) |
-| `error install <harness>`, `error remove <harness>`, `error prune` | CLI action or prune selection failed (exit 1) |
-| `refused remove <harness>` | Explicit removal of a user-installed CLI refused (exit 1) |
+| `+ created <path>`, `~ updated <path>`, `= unchanged <path>` | Native file created, changed or already current (a dim `N keys` counts the managed top-level keys) |
+| `- deleted <path>` | A file agents made is no longer produced |
+| `! drift <path>` | A check-only target differs, or an edited retired text file is kept and forgotten |
+| `✗ refused <path>` | A symlinked file target is refused (exit 1) |
+| `✗ error <path>` | Native file operation failed (exit 1) |
 
-With `-n`, the install/removal command lines follow their action line. Present CLIs print nothing during `apply`; inspect them with `agents harness status`.
+The diff of a dry run is the engine's text byte for byte when stdout is not a terminal; on a terminal it is indented, and with colour `+` lines are green and `-` lines red. A CLI whose ownership no longer matches reports `drift` and is forgotten, the CLI is left alone (exit 0). Present CLIs are not listed during `apply`; inspect them with `agents harness status`.
+
+`-json` prints exactly what the screen prints, nothing more, because a diff can come from `${ENV}` expansion and stays redacted:
+
+```json
+{"schema_version":1,"dry_run":true,
+ "targets":[{"path":"...","owner":"claude","status":"create","keys":["model"],"diff":"...","error":""}],
+ "install":[{"harness":"claude","action":"install","status":"planned","error":"","commands":["..."]}],
+ "summary":{"changed":1,"unchanged":0,"refused":0,"drift":0,"errors":0}}
+```
+
+`status` of a target is `create`, `update`, `delete`, `unchanged`, `drift`, `refused` or `error`; `diff` is set only with `-n`. `status` of an install entry is `done`, `planned`, `present`, `drift`, `refused` or `error`. Lists are `[]`, never `null`. The exit status is the same as in text mode; a failure before the document exists (config, validation) prints text on stderr and leaves stdout empty.
 
 How apply treats files:
 
@@ -114,7 +163,7 @@ How apply treats files:
 - **Formats.** JSON, JSONC, TOML and YAML files are edited in place: comments, key order and unrelated formatting are preserved and new keys are appended. An unchanged file is not rewritten.
 - **Diffs.** `-n` prints a unified diff in which values of keys `agents` does not manage show as `unmanaged` and every secret as `redacted`; a file that cannot be scanned prints "diff unavailable" rather than the raw text. The old value of a managed key removed from the config prints as `«removed»` on the `-` line that held it, whatever its path, because the manifest holds no values and the secret it held is no longer known.
 - **Concurrent edits.** Each write is atomic and compares the file with what was read just before; if another program changed it meanwhile the write is refused with an error and nothing is overwritten. Re-run `agents apply`.
-- **Permissions.** A new file is created with mode `0600`; an existing file keeps its mode, except one that receives expanded secrets (`expand_env`), which is tightened to `0600` before the write. Symlinked targets are refused. On Windows `0600` is not enforced: chmod only clears the read-only attribute, so a file holding secrets relies on the user profile's ACLs, and a read-only file is made writable and overwritten.
+- **Permissions.** A new file is created with mode `0600`; an existing file keeps its mode, except one that receives a secret, which is tightened to `0600` before the write: an expanded `${VAR}` value (including `expand_env`), or a literal secret value from the config at an MCP server's `env`, `headers` or OAuth client id position. A file that only contains the same characters elsewhere keeps its mode. Symlinked targets are refused. On Windows `0600` is not enforced: chmod only clears the read-only attribute, so a file holding secrets relies on the user profile's ACLs, and a read-only file is made writable and overwritten.
 
 The files per harness are in [parity.md](parity.md#what-each-harness-receives). The VS Code `settings.json` is a check-only target: `agents` compares it and reports `drift` but never writes it.
 
@@ -124,19 +173,26 @@ Instruction layers; see [Editing instructions](#editing-instructions).
 
 | Command | Meaning |
 |---|---|
-| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$EDITOR` |
-| `prompt show [-profile p] [-harness h]` | Print the composed text of one cell (default: the selected profile and the first selected harness) |
-| `prompt matrix` | One row per profile and harness with its layer list |
-| `prompt check [-all]` | Render every cell and report problems. A missing layer file of another profile is "skipped (not on this machine)"; `-all` makes it an error |
+| `prompt edit <name>` | Open one layer: `instructions.edit_command` with `{name}` and `{file}` replaced, else `$VISUAL`, else `$EDITOR` ([editor resolution](#editor)) |
+| `prompt show [-profile p] [-harness h]` | Print the composed text of one cell (default: the selected profile and the first selected harness). On a terminal a header block (profile, harness, layers, bytes) precedes the text; piped, only the raw text is printed |
+| `prompt list [-json]` | List the declared layers: `NAME`, `FILE`, `EXISTS`, `BYTES` and `USED BY` (the `profile/harness` cells that compose it, `—` when unused), then the `instructions` config section with the layer that set each key. Layer files are only stat'ed, never read. `prompt show` prints one cell; `prompt list` lists the layers. `-json` prints `{"layers": [{"name", "file", "exists", "bytes", "used_by": [{"profile", "harness"}]}], "config": {"section", "keys"}}` |
+| `prompt matrix [-json]` | One row per profile and harness with its layer list (`PROFILE` is omitted when no profile is declared). `-json` prints `{"cells": [{"profile", "harness", "layers"}]}` |
+| `prompt check [-all] [-json]` | Render every cell and report problems on the `check` screen (errors, notes, summary), all on stdout. A missing layer file of another profile is "skipped (not on this machine)"; `-all` makes it an error. `-json` prints `{"cells": [{"profile", "harness", "status", "message"}]}` with status `ok`, `skipped` or `error` |
 
 ### `mcp`
 
 | Command | Meaning |
 |---|---|
-| `mcp sync [-n] [-account id] [path]` | Without a path, write the MCP files of every configured workspace (`mcp.workspaces`). With a path, write that directory's native MCP files from its `.mcp.json` for the selected harnesses |
+| `mcp sync [-n] [-json] [-account id] [path]` | Without a path, write the MCP files of every configured workspace (`mcp.workspaces`). With a path, write that directory's native MCP files from its `.mcp.json` for the selected harnesses |
 | `mcp add [-type t] [-env K=V] [-header 'H: V'] [-dir d] [-no-sync] [-account id] <name> <commandOrUrl> [args...]` | Add or update a server in `<dir>/.mcp.json`, then sync unless `-no-sync` |
+| `mcp list [-json]` | List every server of the config (`mcp.servers`, scope `global`) and of each workspace (`mcp.workspaces.<name>.servers` and the workspace's `.mcp.json`, scope the workspace name): name, scope, transport, command (with args) or URL, the harnesses whose native file holds it and the workspace path. `-json` prints `{"servers": [{name, scope, workspace, transport, command, args, url, env, headers, harnesses}]}`, `[]` when empty |
+| `mcp show [-json] [name]` | Without a name, the resolved `mcp` config section with the layer of each key. With a name, the server (scope, transport, command or URL, env and header keys, OAuth client id, callback port) and a `Native files` table with the native MCP file of each harness and its dry-run status (`create`, `update`, `unchanged`, `refused`). A name defined in several scopes shows each; an unknown name exits 1 and points to `mcp list`. `-json` prints `{"config": {section, keys}}` or `{"server": {...}, "targets": [{harness, path, status}], "also": [...]}` (`also` only for further scopes) |
 
 A workspace with `expand_env = true` gets expanded values (plaintext, `0600`) for every harness; `mcp sync` refuses it before writing when the workspace is inside a git work tree.
+
+`mcp sync` prints the same result screen as `apply` (heading `agents mcp sync`, a `Native files` section, a count footer); `-json` prints the same document, `schema_version` 1, with `install` always `[]`. `mcp add` prints `✓ added server "<name>" to .mcp.json`, then that screen unless `-no-sync`; it has no `-json`.
+
+`mcp list` and `mcp show` never print an env or header value or an OAuth client id: env and header keys carry `«redacted»` (text and `-json`), and the OAuth client id prints as `«redacted»`. The harness of a shared file (`.mcp.json` is read by Claude Code, Copilot and VS Code) is the first of them in canonical order. `mcp show` plans the writes without making them.
 
 `mcp sync` only touches the harnesses currently selected in `harnesses`. It does not remove the workspace file of a harness you dropped; delete that file by hand.
 
@@ -167,8 +223,9 @@ Bare `agents plugins` is `plugins list`. Plugins come from `[plugins]` in the co
 | Command | Meaning |
 |---|---|
 | `plugins list [-json] [-harness h]` | Installed versus upstream versions per harness. `?` marks versions compared against the local checkout because the remote was unreachable |
-| `plugins update [-n] [-force] [-harness h]` | Pull the checkout at most once every 24 hours (`-force` pulls always), then update stale plugins and install missing ones through each harness's own CLI. When a selected harness is behind, the checkout is first fast-forwarded to the remote commit the plan was read from, even inside the 24 hours (no second fetch); a dirty or diverged checkout is left as is and the command exits 1. Each harness is reported updated only after its installed versions are read back and match the plan; a command that exits 0 without installing them counts as a failure (exit 1). It does not invoke cache pruning, but native managers may replace old cache directories; restart affected harness sessions after updating |
-| `plugins prune [-n]` | Remove superseded Claude, Codex and oh-my-pi cache versions and the obsolete Antigravity plugin. An oh-my-pi version that `installed_plugins.json` still points at is kept |
+| `plugins show [-json] [name]` | Without a name: the resolved `plugins` config keys with their origin, then the registry checkout (source, path, revision of `HEAD`, age of the last pull); no network request. With a name: that plugin's kind, source, upstream version, state and installed version per harness, and the config rows that name it (it reads upstream versions like `plugins list`). An unknown name exits 1 with a hint to run `agents plugins list`. `-json` prints `{config, registry:{source, checkout, revision, last_pulled_at}}` or `{plugin, config}`, where `plugin` has the fields of a `plugins list -json` entry. |
+| `plugins update [-n] [-force] [-json] [-harness h]` | Pull the checkout at most once every 24 hours (`-force` pulls always), then update stale plugins and install missing ones through each harness's own CLI. When a selected harness is behind, the checkout is first fast-forwarded to the remote commit the plan was read from, even inside the 24 hours (no second fetch); a dirty or diverged checkout is left as is and the command exits 1. Each harness is reported updated only after its installed versions are read back and match the plan; a command that exits 0 without installing them counts as a failure (exit 1). It does not invoke cache pruning, but native managers may replace old cache directories; restart affected harness sessions after updating. `-json` prints one document `{dry_run, registry:{action: pulled\|skipped\|cloned, revision}, harnesses:[{harness, status, reason?, changes, error}], summary:{updated, would_update, up_to_date, skipped, failed}}` and no progress text; `status` is `updated`, `would_update`, `up_to_date`, `skipped` or `failed`, and the exit status is the same as in text mode. A failure before the document exists prints on stderr only |
+| `plugins prune [-n] [-json]` | Remove superseded Claude, Codex and oh-my-pi cache versions and the obsolete Antigravity plugin. An oh-my-pi version that `installed_plugins.json` still points at is kept. `-json` prints `{dry_run, candidates:[{path, harness, reason}], removed:[...]}`, with `[]` for empty lists |
 
 Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` are the same. A behind harness whose CLI is not on `PATH` is skipped with a warning. pi counts as installed when its `packages` entry resolves to the checkout, and `update` brings it current by advancing the checkout; a pi without that entry is skipped until `agents apply` links it. oh-my-pi registers or updates the marketplace and installs or upgrades plugins via `omp plugin`; opencode gets copies made by the checkout's installer, re-run by `update`. With the remote unreachable, `update` changes nothing and exits 1.
 
@@ -176,15 +233,26 @@ Shared flags: `-harness-dir <path>` uses another checkout; `-n` and `-dry-run` a
 
 | Command | Meaning |
 |---|---|
-| `models [-file models.json]` | Terminal tables of model tiers, costs and rankings from the catalog cache |
-| `models tiers [-json]` | Matrix of what each tier gets per harness, then each assigned agent's tier and effective model per harness |
-| `models sync [-file models.json]` | Fetch live model and benchmark data and write `<cache>/models.json` |
+| `models [-file models.json] [-json]` | Screen of model tiers, costs and rankings from the catalog cache. `-json`: `{"synced_at", "tiers": [{"name", "models": [{"id", "name", "provider", "rank": {"text", "code"}, "price"}]}], "untiered": [{"id", "reason"}]}`; a rank of 0 means unranked, `price` is absent without a first-party price |
+| `models list [-file models.json] [-json]` | Alias of bare `models`: same screen, flags and `-json` |
+| `models show [config flags] [-json]` | The resolved `models` config with the layer that set each key (`Config`), the session model and effort per selected harness with where it comes from (`Session models`: `typed key`, `default tier` or `harness default`), and with omp selected its model roles (`OMP roles`: the value and origin of `default` and of each role set in `harness.omp.model_roles`; the others show unset with their fallback). `-json`: `{"config": {"section", "keys"}, "session": [{"harness", "model", "effort", "source"}], "omp_roles": [{"role", "value", "origin", "falls_back_to", "note"}]}`, `omp_roles` is `[]` without omp |
+| `models tiers [-json]` | Matrix of what each tier gets per harness, then each assigned agent's tier and effective model per harness. `-json`: `{"harnesses", "default", "tiers", "agents"}`, empty lists as `[]` |
+| `models sync [-file models.json] [-json]` | Fetch live model and benchmark data and write `<cache>/models.json`; prints `✓ synced N models`, with warnings under a `Warnings` section. `-json`: `{"models", "arena", "untiered": [{"id", "reason"}], "stale": []}` |
 
 In `models tiers` a cell is the tier's model id, `plugin default` (the tier has no model for that harness), `session model` (written as the main session model) or `unsupported` (the harness has no per-agent setting, so the plugin's model applies).
 
 ### `usage` and `doctor`
 
-`usage [-provider id]` queries every discovered provider account and rewrites the usage cache in `<cache>`; a provider that fails keeps its last values, marked stale. `doctor [-q] [-json]` reads the config and that cache only (no network) and advises on model drift, capacity and accounts; `-q` prints nothing when there is nothing to report.
+`usage [-provider id] [-json]` queries every discovered provider account and rewrites the usage cache in `<cache>`; a provider that fails keeps its last values, marked stale. `-json` prints one document `{schema_version, generated_at, providers[]}` (per provider: account, plan, harnesses, status, stale, fetched_at, note and limits with used, remaining, cap, percent, resets_at); `-provider` filters both modes, and cache or fetch notes stay on stderr. Bare `usage` is the live query above. Two subcommands never touch the network:
+
+| Command | Meaning |
+|---|---|
+| `usage list [-provider id] [-json]` | Table (`agents usage list — accounts`) of the discovered accounts: provider, account, plan, harnesses, credential source kind (`keychain`, `file`, `sqlite` or `env`; never a token or its content) and the age of the cached snapshot. `-json` prints `{"accounts": [{provider, account, plan, harnesses, source, cached, fetched_at}]}`, `[]` when none |
+| `usage show [-json] [provider]` | The usage screen rendered from the cache, with a dim `cached <age>` next to the heading and stale markers. `-json` prints the same document as `usage -json`, built from the cache. With no cache it prints `run agents usage` and exits 0 |
+
+`doctor [-q] [-json]` reads the config and that cache only (no network) and advises on model drift, capacity and accounts; `-q` prints nothing when there is nothing to report. Each harness group title shows the provider kind (`claude: single`, `pi: mixed (2 providers)`; see `harness`). A single harness is checked against its one provider's catalog and accounts; a mixed one against the provider of each configured model, and its suggestions are billed by the account of the suggested model's provider. With `omp` selected, doctor adds an info finding listing the OMP roles that are unset and so fall back (one finding), and a warning when `smol` or `commit` is unset while `default` is a model the catalog prices above the median of its priced models, since they inherit it (kind `omp-roles`).
+
+`doctor -fix [-n] [-yes]` also applies the fixes that are unambiguous: a better-model finding with exactly one suggested model sets that one config key. It never picks among several candidates (those are listed under "Needs your choice") and touches no finding without a concrete key and value. The key is edited in the file its resolved origin names (for a profile or OS overlay, the same dotted path inside the file that holds it), keeping comments and layout; a key set by the environment, a flag or a default is skipped with the reason. Each fix shows its diff first, then asks `apply? [y/N]` on stderr when stdin and stderr are terminals; without a terminal nothing is written and each fix is reported as `not confirmed (no terminal)`. `-yes` applies every single-candidate fix without prompting, with or without a terminal, still printing each diff first (on stderr with `-json`); multi-candidate findings stay under "Needs your choice". `-yes` or `-n` without `-fix` is a usage error (exit 2). A fix whose config file changed between reading it and writing it (an edit while the prompt waits) is refused, not written, and the run exits 1; run `doctor -fix` again. `-n` shows the diffs and writes nothing, also with `-yes`. After applying, the checks run again and the remaining findings print. With `-json` the document gains `"fixes": {"applied": [{key, file, from, to}], "skipped": [{key, reason}], "needs_choice": [{kind, harness, tier, text}]}`, and diffs and prompts go to stderr.
 
 Usage is grouped into separate account blocks: provider, plan and account on
 the heading, harnesses on their own line, then limits labeled with percentages
@@ -193,7 +261,7 @@ provider accounts and are excluded from usage discovery.
 
 ### `version` and `help`
 
-`agents version` (or `-v`) prints the build version, `dev` when unavailable. `agents help [command...]` shows help for a path.
+`agents version [-json]` (or `-v`) prints the build version, `dev` when unavailable. `-json` prints `{"version", "commit", "go", "os", "arch"}`; `commit` is the VCS revision of the build, empty when unknown. `agents help [command...]` shows help for a path.
 
 ## Runbooks
 

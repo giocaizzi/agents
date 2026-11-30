@@ -35,7 +35,7 @@ func TestFeatures_HarnessesLimitTheColumns(t *testing.T) {
 	if code := e.run("config", "features", "-harnesses", "codex,claude"); code != 0 {
 		t.Fatalf("exit = %d, err = %s", code, e.errOut)
 	}
-	header := strings.Fields(strings.SplitN(e.out.String(), "\n", 2)[0])
+	header := strings.Fields(strings.Split(e.out.String(), "\n")[2])
 	if diff := cmp.Diff([]string{"KEY", "claude", "codex"}, header); diff != "" {
 		t.Errorf("header (-want +got):\n%s", diff)
 	}

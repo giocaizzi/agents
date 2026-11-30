@@ -1,0 +1,12 @@
+agents plugins show — plugin configuration and registry checkout
+
+  Config
+    enabled.dev-tools    ["antigravity","claude"]  <root>/config.toml
+    enabled.foundations  ["antigravity"]           <root>/config.toml
+    registry             "acme/harness"            <root>/config.toml
+
+  Registry
+    source     acme/harness
+    checkout   <root>/data/agents/registries/acme/harness
+    revision   0123456789abcdef0123456789abcdef01234567
+    last pull  3h 0m ago

@@ -1,6 +1,10 @@
 package apply
 
-import "io/fs"
+import (
+	"io/fs"
+	"slices"
+	"unicode/utf8"
+)
 
 // Format is the on-disk syntax of a Target.
 type Format int
@@ -54,10 +58,74 @@ type Target struct {
 	// Every later deletion comes from the manifest, never from this list.
 	Legacy [][]string
 	// Sensitive holds expanded secret values this target carries; diffs
-	// print them redacted.
+	// print them redacted, wherever they occur in the text.
 	Sensitive []string
+	// Literal holds the secret values this target carries at a classified key
+	// (MCP env, headers, OAuth client id). They may be short, so they are
+	// redacted only as whole scalars, never inside other words.
+	Literal   []string
 	Mode      fs.FileMode // mode for a new file; 0 means 0o600
 	CheckOnly bool        // never written: compared only (drift)
+}
+
+// holdsSecrets reports whether the target carries a secret value, so its file
+// is kept private (0600).
+func (t Target) holdsSecrets() bool { return len(t.Sensitive) > 0 || len(t.Literal) > 0 }
+
+// wholeSecrets returns the secrets of t that a text body, which has no
+// structure to mask, redacts wherever they occur: the expanded ones and the
+// literal ones of at least MinSubstringSecret characters.
+func (t Target) wholeSecrets() []string {
+	out := slices.Clone(t.Sensitive)
+	for _, v := range t.Literal {
+		if utf8.RuneCountInString(v) >= MinSubstringSecret {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// Redact replaces the secrets of t in text, the managed content of t in its
+// format, with «redacted»: the value at a secret position, and the long
+// secrets inside args items and URLs. Nothing else is rewritten.
+func (t Target) Redact(text string) string {
+	if t.Format == Text {
+		return redact(text, t.wholeSecrets())
+	}
+	if !t.holdsSecrets() {
+		return text
+	}
+	doc, err := parseLive(t.Format, text)
+	if err != nil {
+		return t.redactUnparsed(text)
+	}
+	set := newSecretSet(slices.Concat(t.Literal, t.Sensitive, secretValues(doc)), t.Sensitive)
+	out, err := maskText(t.Format, text, scalarMasker{
+		scalar: func(path []string, raw string) string {
+			if SecretPath(path) || set.Known(raw) {
+				return redactedMark
+			}
+			return ""
+		},
+		comment: set.Mask,
+		str: func(path []string, v string) (string, bool) {
+			if SecretPath(path) {
+				return redactedMark, true
+			}
+			return set.maskAt(path, v), false
+		},
+	})
+	if err != nil {
+		return t.redactUnparsed(text)
+	}
+	return out
+}
+
+// redactUnparsed redacts a body that could not be parsed, so its scalars
+// cannot be located: the literal secrets as whole strings and every long or
+// expanded secret wherever it occurs.
+func (t Target) redactUnparsed(text string) string {
+	return redact(maskWhole(t.Format, text, t.Literal, redactedMark), t.wholeSecrets())
 }
 
 // Status is the outcome for one Target.
