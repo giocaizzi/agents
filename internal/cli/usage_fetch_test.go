@@ -97,6 +97,11 @@ func limitByName(t *testing.T, s usg.Snapshot, name string) usg.Limit {
 	return usg.Limit{}
 }
 
+// okTimeout is the deadline of a fetch that is expected to succeed. It is
+// generous so a loaded runner under the race detector never trips it; only a
+// hung fetch, a real regression, does. TestFetchTimeout covers the deadline.
+const okTimeout = 30 * time.Second
+
 func TestFetchAnthropicHeaders(t *testing.T) {
 	t.Parallel()
 	rec := &recorder{}
@@ -106,7 +111,7 @@ func TestFetchAnthropicHeaders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(provider.Anthropic), time.Second)
+	snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(provider.Anthropic), okTimeout)
 
 	reqs := rec.all()
 	if len(reqs) != 1 {
@@ -148,7 +153,7 @@ func TestFetchOpenAIHeaders(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(provider.OpenAI), time.Second)
+	snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(provider.OpenAI), okTimeout)
 
 	if snap.Status != usg.StatusOK || snap.Source != sourceAPI {
 		t.Errorf("status/source = %s/%s", snap.Status, snap.Source)
@@ -193,7 +198,7 @@ func TestFetchOpenAINoAccountIDHeader(t *testing.T) {
 	acct := oauthAccount(provider.OpenAI)
 	acct.Cred = provider.NewCredential(secret, "")
 
-	testFetcher(t, srv).fetch(t.Context(), acct, time.Second)
+	testFetcher(t, srv).fetch(t.Context(), acct, okTimeout)
 
 	if _, ok := rec.all()[0].Header["Chatgpt-Account-Id"]; ok {
 		t.Error("ChatGPT-Account-Id sent without an account id")
@@ -275,7 +280,7 @@ func TestFetchCopilot(t *testing.T) {
 			acct := oauthAccount(provider.GitHubCopilot)
 			acct.Login = "octocat"
 
-			snap := testFetcher(t, srv).fetch(t.Context(), acct, time.Second)
+			snap := testFetcher(t, srv).fetch(t.Context(), acct, okTimeout)
 
 			checkCopilotRequests(t, rec.all())
 			if snap.Status != usg.StatusOK || snap.Source != sourceAPI || snap.Plan.Raw != "business" {
@@ -318,7 +323,7 @@ func TestFetchHTTPErrors(t *testing.T) {
 			defer srv.Close()
 
 			for _, prov := range []string{provider.Anthropic, provider.OpenAI} {
-				snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(prov), time.Second)
+				snap := testFetcher(t, srv).fetch(t.Context(), oauthAccount(prov), okTimeout)
 				if snap.Status != usg.StatusUnavailable || snap.Note != tt.note {
 					t.Errorf("%s: status/note = %s/%q, want unavailable/%q", prov, snap.Status, snap.Note, tt.note)
 				}
@@ -339,7 +344,7 @@ func TestFetchNetworkError(t *testing.T) {
 	f := testFetcher(t, srv)
 	srv.Close() // connection refused
 
-	snap := f.fetch(t.Context(), oauthAccount(provider.Anthropic), time.Second)
+	snap := f.fetch(t.Context(), oauthAccount(provider.Anthropic), okTimeout)
 
 	if snap.Status != usg.StatusUnavailable || !strings.HasPrefix(snap.Note, "unavailable: ") {
 		t.Errorf("status/note = %s/%q", snap.Status, snap.Note)
@@ -379,7 +384,7 @@ func TestFetchPresetStatusMakesNoRequest(t *testing.T) {
 	for _, st := range []usg.Status{usg.StatusExpired, usg.StatusNoAPI, usg.StatusNotVisible, usg.StatusSkipped, usg.StatusNotLoggedIn} {
 		acct := oauthAccount(provider.Anthropic)
 		acct.Status, acct.Note = st, "note for "+string(st)
-		snap := testFetcher(t, srv).fetch(t.Context(), acct, time.Second)
+		snap := testFetcher(t, srv).fetch(t.Context(), acct, okTimeout)
 		if snap.Status != st || snap.Note != "note for "+string(st) || len(snap.Limits) != 0 {
 			t.Errorf("%s: snapshot = %+v", st, snap)
 		}
@@ -389,7 +394,7 @@ func TestFetchPresetStatusMakesNoRequest(t *testing.T) {
 func TestFetchUnsupportedAccountIsNoAPI(t *testing.T) {
 	t.Parallel()
 	acct := provider.Account{Provider: "openrouter", Label: "k", Auth: provider.AuthAPIKey, Cred: provider.NewCredential(secret, "")}
-	snap := testFetcher(t, nil).fetch(t.Context(), acct, time.Second)
+	snap := testFetcher(t, nil).fetch(t.Context(), acct, okTimeout)
 	if snap.Status != usg.StatusNoAPI {
 		t.Errorf("status = %s, want no-api", snap.Status)
 	}
@@ -524,7 +529,7 @@ func TestFetchAgyMissingFallsBackToLog(t *testing.T) {
 	writeAgyLog(t, f.home, "cli-20261105_090000.log", "E1105 09:07:11.896026 2480 errorreport.go:224] RESOURCE_EXHAUSTED (code 429): quota. Resets in 1h0m0s.\n")
 	writeAgyLog(t, f.home, "cli-20261106_100000.log", "E1106 11:07:11.896026 2480 errorreport.go:224] RESOURCE_EXHAUSTED (code 429): quota. Resets in 4h58m35s.\n")
 
-	snap := f.fetch(t.Context(), googleAccount(), time.Second)
+	snap := f.fetch(t.Context(), googleAccount(), okTimeout)
 
 	if snap.Status != usg.StatusStale || snap.Source != "agy-log" || len(snap.Limits) != 1 {
 		t.Fatalf("snapshot = %+v", snap)
@@ -540,7 +545,7 @@ func TestFetchAgyLogAlreadyResetIsUnavailable(t *testing.T) {
 	f := testFetcher(t, nil)
 	writeAgyLog(t, f.home, "cli-20261105_090000.log", "E1105 09:07:11.896026 2480 errorreport.go:224] RESOURCE_EXHAUSTED (code 429): quota. Resets in 1h0m0s.\n")
 
-	snap := f.fetch(t.Context(), googleAccount(), time.Second)
+	snap := f.fetch(t.Context(), googleAccount(), okTimeout)
 
 	if snap.Status != usg.StatusUnavailable || snap.Note != agyUnavailable || len(snap.Limits) != 0 {
 		t.Errorf("snapshot = %+v", snap)
@@ -636,14 +641,14 @@ func TestOpenAIFailureUsesSessionFallback(t *testing.T) {
 
 	f := testFetcher(t, srv)
 	acct := codexAccount(f.home) // only a Codex login has session logs
-	snap := f.fetch(t.Context(), acct, time.Second)
+	snap := f.fetch(t.Context(), acct, okTimeout)
 	// No session on disk: the failure stays unavailable.
 	if snap.Status != usg.StatusUnavailable || snap.Note != "rate limited (429)" {
 		t.Errorf("status/note = %s/%q", snap.Status, snap.Note)
 	}
 
 	writeCodexSession(t, f.home)
-	snap = f.fetch(t.Context(), acct, time.Second)
+	snap = f.fetch(t.Context(), acct, okTimeout)
 	if snap.Status != usg.StatusStale || snap.Source != "codex-session" || snap.Note != "rate limited (429)" {
 		t.Errorf("with a session: status/source/note = %s/%s/%q", snap.Status, snap.Source, snap.Note)
 	}
