@@ -25,6 +25,6 @@ func ManagedKeys(statePath, path string) ([][]string, error) {
 		return nil, err
 	}
 	keys := slices.Clone(m.Files[path].Keys)
-	slices.SortFunc(keys, func(a, b []string) int { return slices.Compare(a, b) })
+	slices.SortFunc(keys, slices.Compare)
 	return keys, nil
 }
