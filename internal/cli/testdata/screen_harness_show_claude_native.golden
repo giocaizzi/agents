@@ -1,0 +1,23 @@
+agents harness show — claude
+
+  Config
+  install.enabled  true  default
+
+  CLI
+  provider  single
+  selected  yes
+  source  missing
+  version  —
+  method  native
+  recorded method  —
+  path  —
+
+  Native files
+  PATH  FORMAT  MANAGED_KEYS
+  <home>/.claude/settings.json  json  1
+
+  Layers
+  none
+
+  Settings
+  none

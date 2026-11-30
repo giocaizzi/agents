@@ -24,13 +24,16 @@ type harnessTargetDoc struct {
 // harnessShowDoc is the -json document of harness show <name>, and one entry
 // of the list of harness show.
 type harnessShowDoc struct {
-	Harness      config.Harness     `json:"harness"`
-	ProviderKind string             `json:"provider_kind"`
-	Providers    []string           `json:"providers"`
-	Config       sectionView        `json:"config"`
-	CLI          harnessStatusRow   `json:"cli"`
-	Targets      []harnessTargetDoc `json:"targets"`
-	OMPRoles     []ompRole          `json:"omp_roles"`
+	Harness      config.Harness      `json:"harness"`
+	ProviderKind string              `json:"provider_kind"`
+	Providers    []string            `json:"providers"`
+	Config       sectionView         `json:"config"`
+	CLI          harnessStatusRow    `json:"cli"`
+	Targets      []harnessTargetDoc  `json:"targets"`
+	OMPRoles     []ompRole           `json:"omp_roles"`
+	Workdir      *workdirView        `json:"workdir,omitempty"`
+	Layers       *[]harnessLayerView `json:"layers,omitempty"`
+	Settings     *[]settingView      `json:"settings,omitempty"`
 }
 
 // harnessConfigRows are the rows of harness.<name> and the install keys that
@@ -59,6 +62,7 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 	fs := d.newFlags(cmd)
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print JSON")
+	dir := fs.String("dir", "", dirFlagUsage)
 	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -84,10 +88,16 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 	if err != nil {
 		return d.fail(cmd, err)
 	}
-	docs, err := harnessShowDocs(r, d.catalogOrEmpty(r), rows, plan.Targets, names(name, fs.NArg(), r))
+	hs := names(name, fs.NArg(), r)
+	docs, err := harnessShowDocs(r, d.catalogOrEmpty(r), rows, plan.Targets, hs)
 	if err != nil {
 		return d.fail(cmd, err)
 	}
+	nv, err := d.nativeView(r, *dir, hs)
+	if err != nil {
+		return d.fail(cmd, err)
+	}
+	attachLayers(docs, nv, fs.NArg() == 1)
 	switch {
 	case fs.NArg() == 1 && *asJSON:
 		err = writeJSON(d.Stdout, docs[0])
@@ -98,7 +108,7 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 			Harnesses []harnessShowDoc `json:"harnesses"`
 		}{nonNil(docs)})
 	default:
-		err = d.renderHarnessSections(r)
+		err = d.renderHarnessSections(r, nv)
 	}
 	if err != nil {
 		return d.fail(cmd, err)
@@ -139,7 +149,7 @@ func harnessShowDocs(r *config.Resolved, cat catalog.Catalog, rows []harnessStat
 
 // renderHarnessSections prints the harness and install config sections of
 // every selected harness.
-func (d Deps) renderHarnessSections(r *config.Resolved) error {
+func (d Deps) renderHarnessSections(r *config.Resolved, nv *nativeView) error {
 	harnessRows, err := sectionRows(r, "harness", nil)
 	if err != nil {
 		return err
@@ -157,7 +167,27 @@ func (d Deps) renderHarnessSections(r *config.Resolved) error {
 	renderSection(d.Stdout, st, "Harness", harnessRows, "harness")
 	fmt.Fprintln(d.Stdout)
 	renderSection(d.Stdout, st, "Install", installRows, "install")
+	if nv != nil {
+		fmt.Fprintln(d.Stdout)
+		renderAllHarnessLayers(d.Stdout, st, nv.layers)
+	}
 	return nil
+}
+
+// attachLayers adds the native layers to each document; a single named
+// harness also gets its settings and the working directory.
+func attachLayers(docs []harnessShowDoc, nv *nativeView, named bool) {
+	if nv == nil {
+		return
+	}
+	for i := range docs {
+		views := harnessLayerViews(nv.layers, string(docs[i].Harness))
+		docs[i].Layers = &views
+		if named {
+			settings := settingViews(nv.layers, string(docs[i].Harness))
+			docs[i].Workdir, docs[i].Settings = nv.workdir(), &settings
+		}
+	}
 }
 
 // harnessTargets lists the native files of harness h in targets, without content.
@@ -206,11 +236,17 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 		for _, t := range doc.Targets {
 			table = append(table, []string{sanitize(t.Path), t.Format, strconv.Itoa(t.ManagedKeys)})
 		}
-		tiersTable(w, st, []string{"PATH", "FORMAT", "MANAGED_KEYS"}, table)
+		tiersTable(w, st, []string{colPath, "FORMAT", "MANAGED_KEYS"}, table)
 	}
 	if len(doc.OMPRoles) > 0 {
 		fmt.Fprintln(w)
 		renderOMPRoles(w, st, doc.OMPRoles)
+	}
+	if doc.Layers != nil && doc.Settings != nil {
+		fmt.Fprintln(w)
+		renderHarnessLayers(w, st, *doc.Layers)
+		fmt.Fprintln(w)
+		renderHarnessSettings(w, st, *doc.Settings)
 	}
 }
 

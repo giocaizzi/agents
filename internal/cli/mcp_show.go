@@ -60,7 +60,9 @@ type mcpEntry struct {
 }
 
 type mcpListDoc struct {
-	Servers []mcpServerView `json:"servers"`
+	Servers []mcpServerView     `json:"servers"`
+	Workdir *workdirView        `json:"workdir,omitempty"`
+	Native  *[]nativeServerView `json:"native,omitempty"`
 }
 
 type mcpShowServer struct {
@@ -71,13 +73,17 @@ type mcpShowServer struct {
 // mcpShowDoc is the -json document of mcp show with a name. A name defined in
 // several scopes lists the first as server and the rest as also.
 type mcpShowDoc struct {
-	Server  mcpServerView   `json:"server"`
-	Targets []mcpTargetView `json:"targets"`
-	Also    []mcpShowServer `json:"also,omitempty"`
+	Server  mcpServerView       `json:"server"`
+	Targets []mcpTargetView     `json:"targets"`
+	Also    []mcpShowServer     `json:"also,omitempty"`
+	Workdir *workdirView        `json:"workdir,omitempty"`
+	Native  *[]nativeServerView `json:"native,omitempty"`
 }
 
 type mcpConfigDoc struct {
-	Config sectionView `json:"config"`
+	Config      sectionView       `json:"config"`
+	Workdir     *workdirView      `json:"workdir,omitempty"`
+	NativeFiles *[]nativeFileView `json:"native_files,omitempty"`
 }
 
 // redactedMap maps each key to the redacted mark.
@@ -336,6 +342,7 @@ func (d Deps) runMCPList(_ context.Context, args []string) int {
 	fs := d.newFlags("mcp list")
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print the servers as JSON")
+	dir := fs.String("dir", "", dirFlagUsage)
 	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -353,6 +360,14 @@ func (d Deps) runMCPList(_ context.Context, args []string) int {
 	doc := mcpListDoc{Servers: []mcpServerView{}}
 	for _, e := range entries {
 		doc.Servers = append(doc.Servers, e.view)
+	}
+	nv, err := d.nativeView(r, *dir, nil)
+	if err != nil {
+		return d.fail("mcp list", err)
+	}
+	if nv != nil {
+		native := nonNil(nativeViews(nativeServerRows(nv.layers, nv.secrets)))
+		doc.Workdir, doc.Native = nv.workdir(), &native
 	}
 	if *asJSON {
 		if err := writeJSON(d.Stdout, doc); err != nil {
@@ -373,26 +388,32 @@ func dashDim(st term.Style, s string) string {
 
 func renderMCPList(w io.Writer, st term.Style, doc mcpListDoc) {
 	st.Heading(w, "mcp list", "servers", "")
-	if len(doc.Servers) == 0 {
+	renderMCPServers(w, st, doc.Servers)
+	if doc.Workdir != nil && doc.Native != nil {
+		fmt.Fprintln(w)
+		renderWorkdirSection(w, st, doc.Workdir, *doc.Native)
+	}
+}
+
+func renderMCPServers(w io.Writer, st term.Style, servers []mcpServerView) {
+	if len(servers) == 0 {
 		st.Empty(w, "")
 		return
 	}
-	rows := make([][]string, len(doc.Servers))
-	for i, s := range doc.Servers {
-		target := s.URL
-		if s.Command != "" {
-			target = strings.Join(append([]string{s.Command}, s.Args...), " ")
-		}
+	rows := make([][]string, len(servers))
+	for i, s := range servers {
+		target := commandOrURL(s.Command, s.Args, s.URL)
 		harnesses := dashDim(st, strings.Join(s.Harnesses, ","))
 		rows[i] = []string{s.Name, s.Scope, dashDim(st, s.Transport), dashDim(st, target), harnesses, dashDim(st, s.Workspace)}
 	}
-	st.Table(w, []string{"NAME", "SCOPE", "TRANSPORT", "COMMAND OR URL", "HARNESSES", "WORKSPACE"}, rows)
+	st.Table(w, []string{colName, colScope, "TRANSPORT", "COMMAND OR URL", "HARNESSES", "WORKSPACE"}, rows)
 }
 
 func (d Deps) runMCPShow(_ context.Context, args []string) int {
 	fs := d.newFlags("mcp show")
 	cf := addConfigFlags(fs)
 	asJSON := fs.Bool("json", false, "print the result as JSON")
+	dir := fs.String("dir", "", dirFlagUsage)
 	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
 	}
@@ -403,10 +424,14 @@ func (d Deps) runMCPShow(_ context.Context, args []string) int {
 	if err != nil {
 		return d.fail("mcp show", err)
 	}
-	if fs.NArg() == 0 {
-		return d.showMCPConfig(r, *asJSON)
+	nv, err := d.nativeView(r, *dir, nil)
+	if err != nil {
+		return d.fail("mcp show", err)
 	}
-	return d.showMCPServer(r, fs.Arg(0), *asJSON)
+	if fs.NArg() == 0 {
+		return d.showMCPConfig(r, nv, *asJSON)
+	}
+	return d.showMCPServer(r, nv, fs.Arg(0), *asJSON)
 }
 
 // maskArgsAndURLs masks the secrets of the set in the rows that hold the args
@@ -440,7 +465,7 @@ func maskArgsAndURLs(rows []sectionRow, secrets apply.SecretSet) error {
 }
 
 // showMCPConfig prints the resolved mcp section.
-func (d Deps) showMCPConfig(r *config.Resolved, asJSON bool) int {
+func (d Deps) showMCPConfig(r *config.Resolved, nv *nativeView, asJSON bool) int {
 	rows, err := sectionRows(r, "mcp", mcpSecret)
 	if err == nil {
 		err = maskArgsAndURLs(rows, apply.NewSecretSet(config.Secrets(&r.Config)))
@@ -449,7 +474,12 @@ func (d Deps) showMCPConfig(r *config.Resolved, asJSON bool) int {
 		return d.fail("mcp show", err)
 	}
 	if asJSON {
-		if err := writeJSON(d.Stdout, mcpConfigDoc{Config: newSectionView("mcp", rows)}); err != nil {
+		doc := mcpConfigDoc{Config: newSectionView("mcp", rows)}
+		if nv != nil {
+			files := nativeFiles(nv.layers)
+			doc.Workdir, doc.NativeFiles = nv.workdir(), &files
+		}
+		if err := writeJSON(d.Stdout, doc); err != nil {
 			return d.fail("mcp show", err)
 		}
 		return exitOK
@@ -457,11 +487,15 @@ func (d Deps) showMCPConfig(r *config.Resolved, asJSON bool) int {
 	st := term.NewStyle(d.Stdout, d.Getenv)
 	st.Heading(d.Stdout, "mcp show", "config", "")
 	renderSection(d.Stdout, st, "mcp", rows, "mcp")
+	if nv != nil {
+		fmt.Fprintln(d.Stdout)
+		renderNativeFiles(d.Stdout, st, nativeFiles(nv.layers))
+	}
 	return exitOK
 }
 
 // showMCPServer prints every server called name, with its native files.
-func (d Deps) showMCPServer(r *config.Resolved, name string, asJSON bool) int {
+func (d Deps) showMCPServer(r *config.Resolved, nv *nativeView, name string, asJSON bool) int {
 	entries, err := d.mcpEntries(r, true)
 	if err != nil {
 		return d.fail("mcp show", err)
@@ -472,11 +506,22 @@ func (d Deps) showMCPServer(r *config.Resolved, name string, asJSON bool) int {
 			found = append(found, mcpShowServer{Server: e.view, Targets: nonNil(e.targets)})
 		}
 	}
+	var native []nativeRow
+	if nv != nil {
+		native = onlyNamed(nativeServerRows(nv.layers, nv.secrets), name)
+	}
+	if len(found) == 0 && len(native) > 0 {
+		found = append(found, nativeOnlyServer(native[0]))
+	}
 	if len(found) == 0 {
 		return d.fail("mcp show", fmt.Errorf("unknown server %q: run agents mcp list to see the configured servers", sanitize(name)))
 	}
 	if asJSON {
 		doc := mcpShowDoc{Server: found[0].Server, Targets: found[0].Targets, Also: found[1:]}
+		if nv != nil {
+			views := nonNil(nativeViews(native))
+			doc.Workdir, doc.Native = nv.workdir(), &views
+		}
 		if err := writeJSON(d.Stdout, doc); err != nil {
 			return d.fail("mcp show", err)
 		}
@@ -489,6 +534,11 @@ func (d Deps) showMCPServer(r *config.Resolved, name string, asJSON bool) int {
 			fmt.Fprintln(d.Stdout)
 		}
 		renderMCPServer(d.Stdout, st, f, len(found) > 1)
+	}
+	if nv != nil {
+		fmt.Fprintln(d.Stdout)
+		st.Section(d.Stdout, "Native layers")
+		renderNativeServers(d.Stdout, st, nativeViews(native))
 	}
 	return exitOK
 }
@@ -531,7 +581,7 @@ func renderMCPServer(w io.Writer, st term.Style, f mcpShowServer, multi bool) {
 	for i, t := range f.Targets {
 		rows[i] = []string{t.Harness, t.Path, dashDim(st, t.Status)}
 	}
-	tiersTable(w, st, []string{colHarness, "PATH", "STATUS"}, rows)
+	tiersTable(w, st, []string{colHarness, colPath, colStatus}, rows)
 }
 
 // markedKeys is "KEY=«redacted»" for each key of m, sorted, comma separated.
