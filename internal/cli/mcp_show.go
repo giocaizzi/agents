@@ -489,7 +489,7 @@ func (d Deps) showMCPConfig(r *config.Resolved, nv *nativeView, asJSON bool) int
 	renderSection(d.Stdout, st, "mcp", rows, "mcp")
 	if nv != nil {
 		fmt.Fprintln(d.Stdout)
-		renderNativeFiles(d.Stdout, st, nativeFiles(nv.layers))
+		renderNativeFiles(d.Stdout, st, nv.workdir(), nativeFiles(nv.layers))
 	}
 	return exitOK
 }

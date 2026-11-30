@@ -108,13 +108,11 @@ func TestNativeScreensWithDir(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			r := runNative(t, c.args...)
-			if r.code != 0 && c.name != "mcp show name" { // a name only the files hold is unknown until discovery works
+			if r.code != 0 {
 				t.Fatalf("exit = %d, stderr %q", r.code, r.err)
 			}
 			assertNoNativeSecrets(t, r.out, r.err)
-			if r.code == 0 {
-				assertGolden(t, c.golden, r.out)
-			}
+			assertGolden(t, c.golden, r.out)
 		})
 	}
 }
@@ -305,7 +303,7 @@ func TestNativeFilesAndOnly(t *testing.T) {
 		t.Fatalf("files = %+v", files)
 	}
 	var b bytes.Buffer
-	renderNativeFiles(&b, term.NewStyle(&b, func(string) string { return "1" }), files)
+	renderNativeFiles(&b, term.NewStyle(&b, func(string) string { return "1" }), nil, files)
 	assertGolden(t, "screen_native_files", b.String())
 
 	only := nativeOnlyServer(handRows()[0])
@@ -322,14 +320,14 @@ func TestRenderHarnessLayers(t *testing.T) {
 	ls := handLayers()
 	st := term.NewStyle(&bytes.Buffer{}, func(string) string { return "1" })
 	var b bytes.Buffer
-	renderHarnessLayers(&b, st, harnessLayerViews(ls, "claude"))
+	renderHarnessLayers(&b, st, nil, harnessLayerViews(ls, "claude"))
 	b.WriteString("\n")
 	renderHarnessSettings(&b, st, []settingView{
 		{Key: "model", Scope: "local", Path: "/p/.claude/settings.local.json", Owner: "user", Also: []settingAlso{{Scope: "project", Path: "/p/.claude/settings.json"}, {Scope: "user", Path: "/u"}}},
 		{Key: "env", Scope: "user", Path: "/u", Owner: "agents", Also: []settingAlso{}},
 	})
 	b.WriteString("\n")
-	renderAllHarnessLayers(&b, st, ls)
+	renderAllHarnessLayers(&b, st, nil, ls)
 	assertGolden(t, "screen_native_harness_layers", b.String())
 
 	views := harnessLayerViews(ls, "claude")

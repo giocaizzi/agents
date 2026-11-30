@@ -15,6 +15,7 @@ import (
 type harnessLayerView struct {
 	Scope       string   `json:"scope"`
 	Path        string   `json:"path"`
+	Key         string   `json:"key"`
 	Format      string   `json:"format"`
 	Status      string   `json:"status"`
 	Error       string   `json:"error"`
@@ -50,7 +51,7 @@ func serverNames(l layers.Layer) []string {
 
 func newHarnessLayerView(l layers.Layer) harnessLayerView {
 	return harnessLayerView{
-		Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Format: formatName(l.Format),
+		Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Key: layerKey(l), Format: formatName(l.Format),
 		Status: sanitize(string(l.Status)), Error: sanitize(l.Err), Note: sanitize(l.Note), Rank: l.Rank,
 		Keys: sanitizeAll(l.Keys), ManagedKeys: sanitizeAll(l.ManagedKeys), Servers: serverNames(l),
 	}
@@ -92,8 +93,11 @@ func settingViews(ls []layers.Layer, h string) []settingView {
 func dimDash(st term.Style) string { return st.D + "—" + st.O }
 
 // renderHarnessLayers prints the Layers section of one harness.
-func renderHarnessLayers(w io.Writer, st term.Style, layerViews []harnessLayerView) {
+func renderHarnessLayers(w io.Writer, st term.Style, wd *workdirView, layerViews []harnessLayerView) {
 	st.Section(w, "Layers")
+	if wd != nil {
+		renderWorkdirKV(w, st, wd)
+	}
 	if len(layerViews) == 0 {
 		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
@@ -106,8 +110,9 @@ func renderHarnessLayers(w io.Writer, st term.Style, layerViews []harnessLayerVi
 		if v.Status != string(layers.StatusMissing) {
 			keys, agents, servers = strconv.Itoa(len(v.Keys)), strconv.Itoa(len(v.ManagedKeys)), strconv.Itoa(len(v.Servers))
 		}
-		rows[i] = []string{v.Scope, v.Status, keys, agents, servers, v.Path}
-		paths, notes, errs = append(paths, v.Path), append(notes, v.Note), append(errs, v.Error)
+		cell := pathCell(v.Path, v.Key)
+		rows[i] = []string{v.Scope, v.Status, keys, agents, servers, cell}
+		paths, notes, errs = append(paths, cell), append(notes, v.Note), append(errs, v.Error)
 	}
 	tiersTable(w, st, []string{colScope, colStatus, "KEYS", "AGENTS", "SERVERS", colPath}, rows)
 	renderLayerNotes(w, st, paths, notes, errs)
@@ -133,8 +138,11 @@ func renderHarnessSettings(w io.Writer, st term.Style, settings []settingView) {
 }
 
 // renderAllHarnessLayers prints one Layers table across harnesses.
-func renderAllHarnessLayers(w io.Writer, st term.Style, ls []layers.Layer) {
+func renderAllHarnessLayers(w io.Writer, st term.Style, wd *workdirView, ls []layers.Layer) {
 	st.Section(w, "Layers")
+	if wd != nil {
+		renderWorkdirKV(w, st, wd)
+	}
 	if len(ls) == 0 {
 		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
@@ -144,8 +152,9 @@ func renderAllHarnessLayers(w io.Writer, st term.Style, ls []layers.Layer) {
 	var paths, notes, errs []string
 	for i, l := range ls {
 		v := newHarnessLayerView(l)
-		rows[i] = []string{sanitize(l.Harness), v.Scope, v.Status, v.Path}
-		paths, notes, errs = append(paths, v.Path), append(notes, v.Note), append(errs, v.Error)
+		cell := pathCell(v.Path, v.Key)
+		rows[i] = []string{sanitize(l.Harness), v.Scope, v.Status, cell}
+		paths, notes, errs = append(paths, cell), append(notes, v.Note), append(errs, v.Error)
 	}
 	tiersTable(w, st, []string{colHarness, colScope, colStatus, colPath}, rows)
 	renderLayerNotes(w, st, paths, notes, errs)

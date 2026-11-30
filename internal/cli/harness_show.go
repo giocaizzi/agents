@@ -104,9 +104,14 @@ func (d Deps) runHarnessShow(ctx context.Context, args []string) int {
 	case fs.NArg() == 1:
 		d.renderHarnessShow(docs[0])
 	case *asJSON:
-		err = writeJSON(d.Stdout, struct {
+		doc := struct {
 			Harnesses []harnessShowDoc `json:"harnesses"`
-		}{nonNil(docs)})
+			Workdir   *workdirView     `json:"workdir,omitempty"`
+		}{Harnesses: nonNil(docs)}
+		if nv != nil {
+			doc.Workdir = nv.workdir()
+		}
+		err = writeJSON(d.Stdout, doc)
 	default:
 		err = d.renderHarnessSections(r, nv)
 	}
@@ -169,7 +174,7 @@ func (d Deps) renderHarnessSections(r *config.Resolved, nv *nativeView) error {
 	renderSection(d.Stdout, st, "Install", installRows, "install")
 	if nv != nil {
 		fmt.Fprintln(d.Stdout)
-		renderAllHarnessLayers(d.Stdout, st, nv.layers)
+		renderAllHarnessLayers(d.Stdout, st, nv.workdir(), nv.layers)
 	}
 	return nil
 }
@@ -244,7 +249,7 @@ func (d Deps) renderHarnessShow(doc harnessShowDoc) {
 	}
 	if doc.Layers != nil && doc.Settings != nil {
 		fmt.Fprintln(w)
-		renderHarnessLayers(w, st, *doc.Layers)
+		renderHarnessLayers(w, st, doc.Workdir, *doc.Layers)
 		fmt.Fprintln(w)
 		renderHarnessSettings(w, st, *doc.Settings)
 	}

@@ -21,10 +21,12 @@ type nativeServerView struct {
 	Name            string            `json:"name"`
 	Scope           string            `json:"scope"`
 	Path            string            `json:"path"`
+	Key             string            `json:"key"`
 	Status          string            `json:"status"`
 	Owner           string            `json:"owner"`
 	ShadowedBy      string            `json:"shadowed_by"`
 	ShadowedByScope string            `json:"shadowed_by_scope"`
+	ShadowedByKey   string            `json:"shadowed_by_key"`
 	Transport       string            `json:"transport"`
 	Command         string            `json:"command"`
 	Args            []string          `json:"args"`
@@ -45,10 +47,23 @@ type nativeFileView struct {
 	Harness string `json:"harness"`
 	Scope   string `json:"scope"`
 	Path    string `json:"path"`
+	Key     string `json:"key"`
 	Status  string `json:"status"`
 	Servers int    `json:"servers"`
 	Note    string `json:"note"`
 	Error   string `json:"error"`
+}
+
+// layerKey is the key prefix of a layer inside its file, "" for a whole file.
+func layerKey(l layers.Layer) string { return sanitize(strings.Join(l.Under, ".")) }
+
+// pathCell is the PATH cell of a layer: the path, then its key when the layer
+// is part of a file.
+func pathCell(path, key string) string {
+	if key == "" {
+		return path
+	}
+	return path + " [" + key + "]"
 }
 
 func ownerOf(managed bool) string {
@@ -60,14 +75,14 @@ func ownerOf(managed bool) string {
 
 func newNativeRow(l layers.Layer, s layers.Server, winner *layers.Layer, secrets apply.SecretSet) nativeRow {
 	v := nativeServerView{
-		Harness: sanitize(l.Harness), Name: sanitize(s.Name), Scope: scopeWord(l.Scope), Path: sanitize(l.Path),
+		Harness: sanitize(l.Harness), Name: sanitize(s.Name), Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Key: layerKey(l),
 		Status: nativeEffective, Owner: ownerOf(s.Managed), Transport: sanitize(s.Transport),
 		Command: sanitize(s.Command), Args: maskAll(s.Args, secrets), URL: sanitize(secrets.Mask(s.URL)),
 		Env: redactedMap(s.Env), Headers: redactedMap(s.Headers), Note: sanitize(l.Note),
 	}
 	if winner != nil {
 		v.Status = nativeShadowed
-		v.ShadowedBy, v.ShadowedByScope = sanitize(winner.Path), scopeWord(winner.Scope)
+		v.ShadowedBy, v.ShadowedByScope, v.ShadowedByKey = sanitize(winner.Path), scopeWord(winner.Scope), layerKey(*winner)
 	}
 	return nativeRow{view: v, srv: s}
 }
@@ -140,13 +155,13 @@ func renderNativeServers(w io.Writer, st term.Style, rows []nativeServerView) {
 		}
 		table[i] = []string{
 			v.Harness, v.Name, v.Scope, status, v.Owner,
-			dashDim(st, commandOrURL(v.Command, v.Args, v.URL)), v.Path,
+			dashDim(st, commandOrURL(v.Command, v.Args, v.URL)), pathCell(v.Path, v.Key),
 		}
 	}
 	tiersTable(w, st, []string{colHarness, colName, colScope, colStatus, "OWNER", "COMMAND OR URL", colPath}, table)
 	var notes []string
 	for _, v := range rows {
-		if line := v.Path + ": " + v.Note; v.Note != "" && !slices.Contains(notes, line) {
+		if line := pathCell(v.Path, v.Key) + ": " + v.Note; v.Note != "" && !slices.Contains(notes, line) {
 			notes = append(notes, line)
 		}
 	}
@@ -158,11 +173,17 @@ func renderNativeServers(w io.Writer, st term.Style, rows []nativeServerView) {
 	})
 }
 
+// renderWorkdirKV prints the dir and root lines of the working directory, then
+// a blank line.
+func renderWorkdirKV(w io.Writer, st term.Style, wd *workdirView) {
+	indent(w, func(w io.Writer) { st.KV(w, [][2]string{{"dir", wd.Dir}, {"root", wd.Root}}) })
+	fmt.Fprintln(w)
+}
+
 // renderWorkdirSection prints the "Working directory" section of mcp list.
 func renderWorkdirSection(w io.Writer, st term.Style, wd *workdirView, rows []nativeServerView) {
 	st.Section(w, "Working directory")
-	indent(w, func(w io.Writer) { st.KV(w, [][2]string{{"dir", wd.Dir}, {"root", wd.Root}}) })
-	fmt.Fprintln(w)
+	renderWorkdirKV(w, st, wd)
 	renderNativeServers(w, st, rows)
 }
 
@@ -182,7 +203,7 @@ func nativeFiles(ls []layers.Layer) []nativeFileView {
 			continue
 		}
 		out = append(out, nativeFileView{
-			Harness: sanitize(l.Harness), Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Status: sanitize(string(l.Status)),
+			Harness: sanitize(l.Harness), Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Key: layerKey(l), Status: sanitize(string(l.Status)),
 			Servers: len(l.Servers), Note: sanitize(l.Note), Error: sanitize(l.Err),
 		})
 	}
@@ -207,8 +228,11 @@ func renderLayerNotes(w io.Writer, st term.Style, paths, notes, errs []string) {
 }
 
 // renderNativeFiles prints the "Native MCP files" section of mcp show.
-func renderNativeFiles(w io.Writer, st term.Style, files []nativeFileView) {
+func renderNativeFiles(w io.Writer, st term.Style, wd *workdirView, files []nativeFileView) {
 	st.Section(w, "Native MCP files")
+	if wd != nil {
+		renderWorkdirKV(w, st, wd)
+	}
 	if len(files) == 0 {
 		fmt.Fprint(w, "  ")
 		st.Empty(w, "")
@@ -221,8 +245,9 @@ func renderNativeFiles(w io.Writer, st term.Style, files []nativeFileView) {
 		if f.Status == string(layers.StatusFound) {
 			servers = strconv.Itoa(f.Servers)
 		}
-		table[i] = []string{f.Harness, f.Scope, f.Status, servers, f.Path}
-		paths, notes, errs = append(paths, f.Path), append(notes, f.Note), append(errs, f.Error)
+		cell := pathCell(f.Path, f.Key)
+		table[i] = []string{f.Harness, f.Scope, f.Status, servers, cell}
+		paths, notes, errs = append(paths, cell), append(notes, f.Note), append(errs, f.Error)
 	}
 	tiersTable(w, st, []string{colHarness, colScope, colStatus, "SERVERS", colPath}, table)
 	renderLayerNotes(w, st, paths, notes, errs)
