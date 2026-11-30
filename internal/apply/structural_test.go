@@ -315,21 +315,35 @@ func TestTOMLInlineTableAddedKeyInDiff(t *testing.T) {
 		name, live string
 		managed    map[string]any
 		want       []string
-		leak       string
+		leaks      []string
 	}{
 		{
 			name:    "env at a secret position",
 			live:    "[mcp_servers.s]\ncommand = 'x'\nenv = { A = 1 }\n",
 			managed: map[string]any{"mcp_servers": map[string]any{"s": map[string]any{"env": map[string]any{"B": "new-pin-999999"}}}},
 			want:    []string{`-env = { A = "«unmanaged»" }`, `+env = { A = "«unmanaged»", B = "«redacted»" }`},
-			leak:    "new-pin-999999",
+			leaks:   []string{"new-pin-999999"},
 		},
 		{
 			name:    "plain inline table",
 			live:    "[tui]\nopts = { a = 'mine' }\n",
 			managed: map[string]any{"tui": map[string]any{"opts": map[string]any{"b": "shown"}}},
 			want:    []string{`-opts = { a = "«unmanaged»" }`, `+opts = { a = "«unmanaged»", b = "shown" }`},
-			leak:    "mine",
+			leaks:   []string{"mine"},
+		},
+		{
+			name:    "empty inline table",
+			live:    "[tui]\nopts = {}\n",
+			managed: map[string]any{"tui": map[string]any{"opts": map[string]any{"b": "shown"}}},
+			want:    []string{`-opts = {}`, `+opts = { b = "shown" }`},
+		},
+		{
+			name: "nested tables, arrays and secrets in an unmanaged inline table",
+			live: "mcp_servers = { s = { command = 'x', env = { T = 'tok-env-1', N = 87654321, D = { X = 'tok-deep-2' } }, " +
+				"args = ['--key=tok-arg-3'], http_headers = { Authorization = 'Bearer tok-hdr-4' } } }\n",
+			managed: map[string]any{"mcp_servers": map[string]any{"s": map[string]any{"env": map[string]any{"B": "new-pin-999999"}}}},
+			want:    []string{`B = "«redacted»"`, `T = "«unmanaged»"`, `Authorization = "«unmanaged»"`},
+			leaks:   []string{"tok-env-1", "87654321", "tok-deep-2", "tok-arg-3", "tok-hdr-4", "new-pin-999999"},
 		},
 	}
 	for _, tc := range cases {
@@ -341,8 +355,10 @@ func TestTOMLInlineTableAddedKeyInDiff(t *testing.T) {
 					t.Errorf("diff lacks %s:\n%s", w, diff)
 				}
 			}
-			if strings.Contains(diff, tc.leak) {
-				t.Errorf("diff leaks %q:\n%s", tc.leak, diff)
+			for _, l := range tc.leaks {
+				if strings.Contains(diff, l) {
+					t.Errorf("diff leaks %q:\n%s", l, diff)
+				}
 			}
 		})
 	}
