@@ -41,7 +41,7 @@ func TestSubstringMaskOnlyInArgsAndURL(t *testing.T) {
 		t.Fatal(res.Err)
 	}
 	for _, want := range []string{
-		`"production": {`, `"command": "localhost"`, "/production/c.json",
+		`"production": {`, `"command": "localhost"`, filepath.FromSlash("/production/c.json"),
 		`"production": "«redacted»"`, `"localhost": "«redacted»"`, `"EURO": "«redacted»"`,
 		`"--host"`, `"«redacted»",`, `"€€€€€€€x"`, `"url": "https://«redacted»/mcp?env=«redacted»"`,
 	} {
