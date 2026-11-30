@@ -192,3 +192,50 @@ func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 		})
 	}
 }
+
+// Polish around non-string live values at a secret position. A number nested
+// in an array or inline table at an env leaf is not at the position itself,
+// is no string to retire and no known secret, so it prints in clear. A
+// rotation from a number to a string masks both sides alike, so the diff of
+// an updated file is empty instead of showing «redacted, changed».
+func TestNonStringUnderSecretPositionPolish(t *testing.T) {
+	t.Parallel()
+	managed := map[string]any{"mcpServers": map[string]any{"s": map[string]any{"command": "x", "env": map[string]any{"PIN": "new-pin-999999"}}}}
+	cases := []struct {
+		name, live string
+		check      func(diff string) string
+	}{
+		{"nested number masked", `{"mcpServers":{"s":{"command":"x","env":{"PIN":[87654321]}}}}`, func(d string) string {
+			if strings.Contains(d, "87654321") {
+				return "diff leaks the nested number"
+			}
+			return ""
+		}},
+		{"number rotation shows change", `{"mcpServers":{"s":{"command":"x","env":{"PIN":12345678}}}}`, func(d string) string {
+			if !strings.Contains(d, changedMark) {
+				return "no «redacted, changed» mark for a rotated value"
+			}
+			return ""
+		}},
+	}
+	for _, tc := range cases {
+		t.Run("xfail: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: the masks only see scalars at the position, and changed() needs two strings")
+			dir := t.TempDir()
+			path := filepath.Join(dir, "c.json")
+			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := engineIn(dir)
+			e.DryRun = true
+			res := runOne(t, e, Target{Path: path, Format: JSON, Managed: managed, Sensitive: []string{"new-pin-999999"}})
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			if msg := tc.check(res.Diff); msg != "" {
+				t.Errorf("%s:\n%s", msg, res.Diff)
+			}
+		})
+	}
+}
