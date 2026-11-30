@@ -72,7 +72,7 @@ func (d Deps) checkFindings(ctx context.Context, r *config.Resolved, verbose, li
 
 // liveFindings compares the native files with what apply would write.
 func liveFindings(r *config.Resolved, targets []apply.Target) []finding.Finding {
-	results, err := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: true}.Run(targets)
+	results, err := fileEngine(r, true).Run(targets)
 	if err != nil {
 		return []finding.Finding{finding.New("apply", "%v", err)}
 	}

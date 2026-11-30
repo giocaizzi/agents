@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"slices"
 
 	"github.com/giocaizzi/agents/internal/apply"
+	"github.com/giocaizzi/agents/internal/config"
 	"github.com/giocaizzi/agents/internal/finding"
 	"github.com/giocaizzi/agents/internal/harnesscli"
 )
@@ -49,7 +51,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	view.Install = d.installFindingRows(findings)
 	view.Install = append(view.Install, d.runInstallRows(ctx, ex, in, installState, harnesscli.Phase(actions, false), *dry)...)
 
-	results, err := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: *dry}.Run(plan.Targets)
+	results, err := fileEngine(r, *dry).Run(plan.Targets)
 	code := exitOK
 	if err != nil {
 		d.fail(fs.Name(), err)
@@ -63,4 +65,22 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	view.Results = results
 	view.Install = append(view.Install, d.runInstallRows(ctx, ex, in, installState, harnesscli.Phase(actions, true), *dry)...)
 	return max(code, d.emitApply(view, *asJSON))
+}
+
+// narrowedByFlag reports a run whose harnesses come from -harnesses: a
+// one-run filter, not a new selection.
+func narrowedByFlag(r *config.Resolved) bool {
+	return r.Origin["harnesses"] == "flag -harnesses"
+}
+
+// fileEngine is the apply engine for the native files of r. A run narrowed
+// by -harnesses retires only the files of the harnesses it covers and leaves
+// the others' files and manifest entries alone.
+func fileEngine(r *config.Resolved, dry bool) apply.Engine {
+	e := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: dry}
+	if narrowedByFlag(r) {
+		selected := r.Harnesses
+		e.Retire = func(owner string) bool { return slices.Contains(selected, config.Harness(owner)) }
+	}
+	return e
 }

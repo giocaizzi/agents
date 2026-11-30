@@ -395,3 +395,63 @@ func TestApply_ReviewRound3XFail(t *testing.T) {
 		}
 	})
 }
+
+// TestApply_NarrowedRunLeavesOtherHarnesses: -harnesses filters one run; it
+// neither deletes nor forgets the files of the harnesses it leaves out.
+func TestApply_NarrowedRunLeavesOtherHarnesses(t *testing.T) {
+	t.Parallel()
+	e := newStdEnv(t, "")
+	if err := os.MkdirAll(filepath.Join(e.home, "instructions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.home, "instructions", "core.md"), []byte("# Core\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := e.writeConfig(t, `schema_version = 1
+harnesses = ["claude", "codex"]
+[install]
+enabled = false
+[instructions]
+dir = "`+filepath.ToSlash(filepath.Join(e.home, "instructions"))+`"
+[instructions.layers.core]
+[harness.claude]
+instructions = ["core"]
+[harness.codex]
+model = "gpt-5"
+instructions = ["core"]
+`)
+	codex := []string{
+		filepath.Join(e.home, ".codex", "AGENTS.md"),
+		filepath.Join(e.home, ".codex", "config.toml"),
+	}
+	if code := e.run("apply", "-file", p); code != 0 {
+		t.Fatalf("apply exit = %d, err = %s", code, e.errOut)
+	}
+	for _, args := range [][]string{{"apply", "-n"}, {"apply"}, {"check"}} {
+		code := e.run(append(args, "-file", p, "-harnesses", "claude")...)
+		if code != 0 {
+			t.Fatalf("%v exit = %d, out = %s, err = %s", args, code, e.out, e.errOut)
+		}
+		if strings.Contains(e.out.String(), ".codex") {
+			t.Errorf("%v -harnesses claude touches codex:\n%s", args, e.out)
+		}
+	}
+	for _, f := range codex {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("narrowed apply removed %s: %v", f, err)
+		}
+	}
+	// The manifest still owns the codex files: dropping codex from the
+	// config retires them.
+	if err := os.WriteFile(p, []byte("schema_version = 1\nharnesses = [\"claude\"]\n[install]\nenabled = false\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code := e.run("apply", "-file", p); code != 0 {
+		t.Fatalf("deselecting apply exit = %d, err = %s", code, e.errOut)
+	}
+	for _, f := range codex {
+		if !strings.Contains(e.out.String(), "deleted   "+f) {
+			t.Errorf("deselecting codex did not retire %s:\n%s", f, e.out)
+		}
+	}
+}
