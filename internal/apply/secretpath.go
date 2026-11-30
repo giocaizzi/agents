@@ -1,6 +1,9 @@
 package apply
 
-import "slices"
+import (
+	"slices"
+	"strconv"
+)
 
 // SecretPath reports whether the key path of a native file addresses a value
 // that holds a secret: a leaf of the env or headers table of an MCP server,
@@ -33,16 +36,32 @@ func isServerTable(key string) bool {
 	return key == "mcpServers" || key == "mcp_servers" || key == "servers" || key == "mcp"
 }
 
-// walkSecrets calls visit with the path and value of every string leaf at a
-// secret position of doc.
+// secretPos returns the secret position that holds path: path itself, or the
+// value an array element or inline table entry at path sits in. Every scalar
+// under a secret position is part of the secret, whatever its type.
+func secretPos(path []string) ([]string, bool) {
+	for n := len(path); n > 0; n-- {
+		if SecretPath(path[:n]) {
+			return path[:n], true
+		}
+	}
+	return nil, false
+}
+
+// walkSecrets calls visit with the path and value of every string at or under
+// a secret position of doc.
 func walkSecrets(doc any, path []string, visit func(path []string, v string)) {
 	switch n := doc.(type) {
 	case *Object:
 		for _, k := range n.Keys {
 			walkSecrets(n.Values[k], append(slices.Clone(path), k), visit)
 		}
+	case []any:
+		for i, e := range n {
+			walkSecrets(e, append(slices.Clone(path), strconv.Itoa(i)), visit)
+		}
 	case string:
-		if SecretPath(path) {
+		if _, ok := secretPos(path); ok {
 			visit(path, n)
 		}
 	}

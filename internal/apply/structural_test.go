@@ -193,11 +193,9 @@ func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 	}
 }
 
-// Polish around non-string live values at a secret position. A number nested
-// in an array or inline table at an env leaf is not at the position itself,
-// is no string to retire and no known secret, so it prints in clear. A
-// rotation from a number to a string masks both sides alike, so the diff of
-// an updated file is empty instead of showing «redacted, changed».
+// Non-string live values at a secret position. A number nested in an array
+// or inline table at an env leaf is part of the secret and prints redacted. A
+// rotation from a number to a string shows «redacted, changed».
 func TestNonStringUnderSecretPositionPolish(t *testing.T) {
 	t.Parallel()
 	managed := map[string]any{"mcpServers": map[string]any{"s": map[string]any{"command": "x", "env": map[string]any{"PIN": "new-pin-999999"}}}}
@@ -219,9 +217,8 @@ func TestNonStringUnderSecretPositionPolish(t *testing.T) {
 		}},
 	}
 	for _, tc := range cases {
-		t.Run("xfail: "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: the masks only see scalars at the position, and changed() needs two strings")
 			dir := t.TempDir()
 			path := filepath.Join(dir, "c.json")
 			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
@@ -254,5 +251,54 @@ func TestRedactPositionWithoutKnownSecrets(t *testing.T) {
 		if strings.Contains(got, "passthru-S3CRET") || !strings.Contains(got, redactedMark) {
 			t.Errorf("%s: Redact = %s", formatName(f), got)
 		}
+	}
+}
+
+// Every scalar under a secret position is masked, in a diff and in Redact,
+// whatever its type and nesting, in every format; a rotation between a
+// string and a number shows «redacted, changed».
+func TestNestedSecretScalarsMasked(t *testing.T) {
+	t.Parallel()
+	const tok = "87654321"
+	cases := []struct {
+		name, file, live string
+		f                Format
+		root             string
+		pin              any
+	}{
+		{"json inline table", "c.json", `{"mcpServers":{"s":{"command":"x","env":{"PIN":{"a":87654321,"b":"87654321"}}}}}`, JSON, "mcpServers", "new-pin-999999"},
+		{"json nested string array", "c.json", `{"mcpServers":{"s":{"command":"x","env":{"PIN":["87654321",true]}}}}`, JSON, "mcpServers", "new-pin-999999"},
+		{"toml array", "c.toml", "[mcp_servers.s]\ncommand = 'x'\n[mcp_servers.s.env]\nPIN = [87654321, 1.5]\n", TOML, "mcp_servers", "new-pin-999999"},
+		{"toml inline table", "c.toml", "[mcp_servers.s]\ncommand = 'x'\n[mcp_servers.s.env]\nPIN = { a = 87654321 }\n", TOML, "mcp_servers", "new-pin-999999"},
+		{"yaml sequence", "c.yaml", "mcpServers:\n  s:\n    command: x\n    env:\n      PIN:\n        - 87654321\n", YAML, "mcpServers", "new-pin-999999"},
+		{"json string to number", "c.json", `{"mcpServers":{"s":{"command":"x","env":{"PIN":"87654321"}}}}`, JSON, "mcpServers", 99999999},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if got := (Target{Format: tc.f}).Redact(tc.live); strings.Contains(got, tok) {
+				t.Errorf("Redact leaks %q:\n%s", tok, got)
+			}
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := engineIn(dir)
+			e.DryRun = true
+			managed := map[string]any{tc.root: map[string]any{"s": map[string]any{"command": "x", "env": map[string]any{"PIN": tc.pin}}}}
+			res := runOne(t, e, Target{Path: path, Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			for _, leak := range []string{tok, "new-pin-999999", "99999999"} {
+				if strings.Contains(res.Diff, leak) {
+					t.Errorf("diff leaks %q:\n%s", leak, res.Diff)
+				}
+			}
+			if !strings.Contains(res.Diff, changedMark) {
+				t.Errorf("no %s mark:\n%s", changedMark, res.Diff)
+			}
+		})
 	}
 }
