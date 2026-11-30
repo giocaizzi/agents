@@ -106,3 +106,14 @@ One PR: the feature is one deliverable and the parts are not useful alone. Follo
 5. Managed/system files shown (read-only); flags, env, MDM, remote config not.
 6. Undocumented precedence (VS Code, Antigravity MCP) ranked workspace over user, with a note.
 7. One PR.
+
+## Review round 1
+
+Corrections from the first review of the draft PR:
+
+- An invalid layer's cause is a fixed message ("does not parse as YAML", plus the line when the parser names one); parser text, which can quote a value, is never shown.
+- Claude Code `managed-mcp.json` is exclusive: other servers of the harness are shown as ignored and never win a name.
+- Claude Code local settings follow the documented placement (main checkout root in a worktree, working directory on Windows, at a home-directory root and without git); the legacy working-directory file is read alongside.
+- The VS Code root `.mcp.json` note no longer claims `chat.mcp.workspaceRootConfig.enabled` gates reading.
+- Codex `/etc/codex/config.toml` has scope `system` (lowest); keys Codex ignores in a project config are shown as ignored.
+- Files are opened without following symlinks or blocking, checked through the descriptor and read with a size cap, closing the gap between the check and the read.

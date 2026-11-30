@@ -1,6 +1,7 @@
 package layers
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,9 @@ import (
 // dirPlaceholder is the element of a Spec.Servers path that stands for the
 // project directory key.
 const dirPlaceholder = "{dir}"
+
+// ignoredByExclusive is the reason shown for servers an exclusive file shadows.
+const ignoredByExclusive = "managed-mcp.json takes exclusive control"
 
 // Discover lists the layers of the named harnesses as seen from env.Cwd, in
 // the order of harnesses, each harness's layers by ascending Rank. Fixed-path
@@ -23,41 +27,130 @@ func Discover(env Env, harnesses []string) []Layer {
 	rd := &reader{cache: map[string]fileState{}}
 	out := make([]Layer, 0, len(harnesses)*8)
 	for _, h := range harnesses {
-		var ls []Layer
-		seen := map[string]bool{}
-		for _, s := range specs {
-			if s.Harness != h {
-				continue
-			}
-			for _, l := range rd.candidates(env, s, cwd, root) {
-				key := l.Path + "\x00" + strings.Join(l.Under, "\x00")
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				ls = append(ls, l)
-			}
-		}
-		slices.SortStableFunc(ls, func(a, b Layer) int { return a.Rank - b.Rank })
-		out = append(out, ls...)
+		out = append(out, rd.harnessLayers(env, h, cwd, root)...)
 	}
 	return out
+}
+
+// harnessLayers lists the layers of one harness by ascending Rank. When a
+// found layer of an exclusive spec exists, the found server layers of the other
+// specs are marked ignored.
+func (rd *reader) harnessLayers(env Env, h, cwd, root string) []Layer {
+	var ls []Layer
+	var tabled []bool // per layer: its spec has server tables and is not the exclusive one
+	exclusive := false
+	seen := map[string]bool{}
+	for _, s := range specs {
+		if s.Harness != h {
+			continue
+		}
+		for _, l := range rd.candidates(env, s, cwd, root) {
+			key := l.Path + "\x00" + strings.Join(l.Under, "\x00")
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			ls = append(ls, l)
+			tabled = append(tabled, len(s.Servers) > 0 && !s.Exclusive)
+			exclusive = exclusive || (s.Exclusive && l.Status == StatusFound)
+		}
+	}
+	if exclusive {
+		for i := range ls {
+			if tabled[i] && ls[i].Status == StatusFound {
+				ls[i].IgnoredServers = ignoredByExclusive
+			}
+		}
+	}
+	slices.SortStableFunc(ls, func(a, b Layer) int { return a.Rank - b.Rank })
+	return ls
 }
 
 // ProjectRoot is the nearest directory at or above cwd that holds a .git
 // entry (directory or file), else cwd.
 func ProjectRoot(cwd string) string {
-	cwd = filepath.Clean(cwd)
-	for dir := cwd; ; {
+	if root, ok := gitRoot(cwd); ok {
+		return root
+	}
+	return filepath.Clean(cwd)
+}
+
+// gitRoot is the nearest directory at or above cwd that holds a .git entry.
+func gitRoot(cwd string) (string, bool) {
+	for dir := filepath.Clean(cwd); ; {
 		if _, err := os.Lstat(filepath.Join(dir, ".git")); err == nil {
-			return dir
+			return dir, true
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return cwd
+			return "", false
 		}
 		dir = parent
 	}
+}
+
+// maxGitFile caps the .git file and commondir file read to find a main root.
+const maxGitFile = 4096
+
+// mainRoot is the root Claude Code reads its local settings from: the main
+// checkout's root inside a git worktree, else the project root. ok is false
+// where Claude reads the working directory instead: on Windows, with no git
+// root, or when the repository root is the home directory.
+func mainRoot(env Env, cwd string) (string, bool) {
+	root, found := gitRoot(cwd)
+	if !found || env.GOOS == goosWindows || root == filepath.Clean(env.Home) {
+		return "", false
+	}
+	if main, ok := worktreeMain(root); ok {
+		return main, true
+	}
+	return root, true
+}
+
+// worktreeMain resolves a linked worktree to its main checkout: root/.git is a
+// file "gitdir: <dir>", <dir>/commondir names the common git directory
+// (relative to <dir>) and the main root is its parent. Any failure is not a
+// worktree.
+func worktreeMain(root string) (string, bool) {
+	gitdir, found := strings.CutPrefix(readSmall(filepath.Join(root, ".git")), "gitdir:")
+	if !found {
+		return "", false
+	}
+	gitdir = strings.TrimSpace(gitdir)
+	if !filepath.IsAbs(gitdir) {
+		gitdir = filepath.Join(root, gitdir)
+	}
+	common := readSmall(filepath.Join(gitdir, "commondir"))
+	if common == "" {
+		return "", false
+	}
+	if !filepath.IsAbs(common) {
+		common = filepath.Join(gitdir, common)
+	}
+	common = filepath.Clean(common)
+	if filepath.Base(common) != ".git" {
+		return "", false
+	}
+	return filepath.Dir(common), true
+}
+
+// readSmall returns the first line of a small regular file, "" on any failure.
+func readSmall(path string) string {
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGitFile {
+		return ""
+	}
+	f, err := os.Open(path) //nolint:gosec // G304: a git metadata file next to the project
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	data, err := io.ReadAll(io.LimitReader(f, maxGitFile))
+	if err != nil {
+		return ""
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	return strings.TrimSpace(first)
 }
 
 // candidates resolves one spec into its layers.
@@ -75,6 +168,12 @@ func (rd *reader) candidates(env Env, s Spec, cwd, root string) []Layer {
 		return rd.fixed(env, s, filepath.Join(dir, filepath.FromSlash(s.Path)), cwd, root)
 	case Root:
 		return []Layer{rd.layer(env, s, filepath.Join(root, filepath.FromSlash(s.Path)), root, s.Rank, nil, s.Servers)}
+	case MainRoot:
+		main, ok := mainRoot(env, cwd)
+		if !ok {
+			return nil
+		}
+		return []Layer{rd.layer(env, s, filepath.Join(main, filepath.FromSlash(s.Path)), main, s.Rank, nil, s.Servers)}
 	case Cwd:
 		return []Layer{rd.layer(env, s, filepath.Join(cwd, filepath.FromSlash(s.Path)), cwd, s.Rank, nil, s.Servers)}
 	case Walk:
@@ -156,7 +255,7 @@ func vscodeUserDir(env Env) string {
 	switch env.GOOS {
 	case "darwin":
 		return filepath.Join(env.Home, "Library", "Application Support", "Code", "User")
-	case "windows":
+	case goosWindows:
 		appData := ""
 		if env.Getenv != nil {
 			appData = env.Getenv("APPDATA")

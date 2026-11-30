@@ -15,10 +15,13 @@ type Scope string
 // Scopes, lowest to highest in the usual precedence (each harness's own order
 // is its Rank).
 const (
-	User    Scope = "user"    // the user's home: every project on this machine
-	Project Scope = "project" // inside the project, usually committed
-	Local   Scope = "local"   // personal for one project, usually untracked
-	Managed Scope = "managed" // machine or organization policy
+	// SystemScope is a machine-wide default below the user's own files
+	// (Codex's /etc/codex/config.toml, the lowest layer).
+	SystemScope Scope = "system"
+	User        Scope = "user"    // the user's home: every project on this machine
+	Project     Scope = "project" // inside the project, usually committed
+	Local       Scope = "local"   // personal for one project, usually untracked
+	Managed     Scope = "managed" // machine or organization policy
 )
 
 // Base says where a Spec's Path is resolved and how often it applies.
@@ -38,6 +41,15 @@ const (
 	// Root is the project root: the nearest directory at or above the
 	// working directory that holds a .git entry, else the working directory.
 	Root
+	// MainRoot is where Claude Code reads .claude/settings.local.json: the
+	// repository root, or in a git worktree the main checkout's root (found
+	// through the worktree's .git file and the commondir file of its git
+	// directory; the project root when that fails). With no git root, on
+	// Windows, or when the repository root is the home directory, Claude reads
+	// the working directory instead, so the spec yields no layer there (the
+	// Cwd spec covers it). Claude also skips a root not owned by the user;
+	// that ownership check is not implemented.
+	MainRoot
 	// Cwd is the working directory itself.
 	Cwd
 	// Walk is every directory from the project root down to the working
@@ -84,6 +96,16 @@ var (
 	opencodeMCP = [][]string{{"mcp", "servers"}, {"mcp"}}
 	vscodeMCP   = [][]string{{"servers"}}
 	claudeLocal = [][]string{{"projects", "{dir}", "mcpServers"}}
+	// codexProjectIgnored are the keys Codex ignores in a project
+	// .codex/config.toml, as documented at
+	// https://developers.openai.com/codex/config-advanced ("Project config
+	// files"): they redirect credentials, change provider auth, select
+	// profiles or run machine-local notification and telemetry commands.
+	codexProjectIgnored = []string{
+		"openai_base_url", "chatgpt_base_url", "apps_mcp_product_sku",
+		"model_provider", "model_providers", "notify", "profile", "profiles",
+		"experimental_realtime_ws_base_url", "otel",
+	}
 )
 
 // Notes shown with layers whose effect depends on the harness.
@@ -93,7 +115,7 @@ const (
 	notePiTrust          = "loaded only after project trust"
 	noteCopilotTrust     = "loaded after folder trust"
 	noteVSCodeTrust      = "needs workspace trust; precedence over the user file is not documented"
-	noteVSCodeRootMCP    = "read only with chat.mcp.workspaceRootConfig.enabled"
+	noteVSCodeRootMCP    = "read with workspace trust; precedence over .vscode/mcp.json is not documented"
 	noteAntigravity      = "precedence over the user file is not documented"
 	noteOMPForeign       = "read by omp from another harness's file; first definition wins"
 	noteOpenCodeWalk     = "opencode 2 also reads files above the project root"
@@ -112,17 +134,20 @@ var specs = []Spec{
 	{Harness: "claude", Scope: User, Base: Home, Path: ".claude.json", Format: apply.JSON, Rank: 10, Servers: mcpServers},
 	{Harness: "claude", Scope: Project, Base: Cwd, Path: ".claude/settings.json", Format: apply.JSON, Rank: 20, Settings: true},
 	{Harness: "claude", Scope: Project, Base: Cwd, Path: ".mcp.json", Format: apply.JSON, Rank: 20, Servers: mcpServers, Note: noteClaudeProjectMCP},
+	// The repository-root file is listed first so that, when it is the
+	// working directory too, the one layer keeps the higher rank. The legacy
+	// working-directory file is read alongside; the root file wins a key.
+	{Harness: "claude", Scope: Local, Base: MainRoot, Path: ".claude/settings.local.json", Format: apply.JSON, Rank: 30, Settings: true},
 	{Harness: "claude", Scope: Local, Base: Cwd, Path: ".claude/settings.local.json", Format: apply.JSON, Rank: 29, Settings: true},
-	{Harness: "claude", Scope: Local, Base: Root, Path: ".claude/settings.local.json", Format: apply.JSON, Rank: 30, Settings: true},
 	{Harness: "claude", Scope: Local, Base: Home, Path: ".claude.json", Format: apply.JSON, Rank: 30, Servers: claudeLocal},
 	{Harness: "claude", Scope: Managed, Base: System, SystemKey: "claude", Path: "managed-settings.json", Format: apply.JSON, Rank: 90, Settings: true},
-	{Harness: "claude", Scope: Managed, Base: System, SystemKey: "claude", Path: "managed-mcp.json", Format: apply.JSON, Rank: 90, Servers: mcpServers},
+	{Harness: "claude", Scope: Managed, Base: System, SystemKey: "claude", Path: "managed-mcp.json", Format: apply.JSON, Rank: 90, Servers: mcpServers, Exclusive: true},
 
-	// Codex: system < user < project (every .codex/config.toml from the root
+	// Codex: system (lowest) < user < project (every .codex/config.toml from the root
 	// down to the working directory, closest wins; trusted projects only).
-	{Harness: "codex", Scope: Managed, Base: System, SystemKey: "codex", Path: "config.toml", Format: apply.TOML, Rank: 5, Settings: true, Servers: codexMCP},
+	{Harness: "codex", Scope: SystemScope, Base: System, SystemKey: "codex", Path: "config.toml", Format: apply.TOML, Rank: 5, Settings: true, Servers: codexMCP},
 	{Harness: "codex", Scope: User, Base: Home, Path: ".codex/config.toml", Format: apply.TOML, Rank: 10, Settings: true, Servers: codexMCP},
-	{Harness: "codex", Scope: Project, Base: Walk, Path: ".codex/config.toml", Format: apply.TOML, Rank: 20, Settings: true, Servers: codexMCP, Note: noteCodexTrust},
+	{Harness: "codex", Scope: Project, Base: Walk, Path: ".codex/config.toml", Format: apply.TOML, Rank: 20, Settings: true, Servers: codexMCP, Note: noteCodexTrust, IgnoreKeys: codexProjectIgnored},
 
 	// opencode: global < project files (walk, nearest wins) < .opencode
 	// files < system; a server entry is replaced whole.

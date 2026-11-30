@@ -2,9 +2,11 @@ package layers
 
 import (
 	"errors"
+	"fmt"
+	"io"
 	"io/fs"
 	"maps"
-	"os"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -37,33 +39,74 @@ func (rd *reader) read(path string, f apply.Format) fileState {
 	return st
 }
 
-// readFile reads and parses one file without following a symlink.
+// openFailure is why openNoFollow gave no file.
+type openFailure struct {
+	status Status
+	err    string
+}
+
+// readFile reads and parses one file. The file is opened without following a
+// symlink and without blocking, then checked through the open descriptor, so a
+// file swapped in after discovery cannot dodge the checks.
 func readFile(path string, f apply.Format) fileState {
-	info, err := os.Lstat(path)
+	file, fail := openNoFollow(path)
+	if fail != nil {
+		return fileState{status: fail.status, err: fail.err}
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	switch {
-	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
-		return fileState{status: StatusMissing}
 	case err != nil:
 		return fileState{status: StatusUnreadable, err: cause(err)}
-	case info.Mode()&fs.ModeSymlink != 0:
-		return fileState{status: StatusSymlink}
 	case !info.Mode().IsRegular():
 		return fileState{status: StatusIrregular}
 	case info.Size() > MaxFileSize:
 		return fileState{status: StatusTooLarge}
 	}
-	data, err := os.ReadFile(path) //nolint:gosec // G304: reading the native file is the purpose; symlinks and non-regular files are refused above
-	if err != nil {
+	data, tooLarge, err := readCapped(file)
+	switch {
+	case err != nil:
 		return fileState{status: StatusUnreadable, err: cause(err)}
+	case tooLarge:
+		return fileState{status: StatusTooLarge}
 	}
 	doc, err := apply.Parse(f, string(data))
 	if err != nil {
-		return fileState{status: StatusInvalid, err: cause(err)}
+		return fileState{status: StatusInvalid, err: parseCause(f, err)}
 	}
 	return fileState{status: StatusFound, doc: doc}
 }
 
-// cause is a short, single-line reason for err, without the file's path.
+// readCapped reads r to its end, giving up past MaxFileSize bytes (a file that
+// grew after its size was checked).
+func readCapped(r io.Reader) (data []byte, tooLarge bool, err error) {
+	data, err = io.ReadAll(io.LimitReader(r, MaxFileSize+1))
+	if err != nil {
+		return nil, false, fmt.Errorf("read file: %w", err)
+	}
+	return data, len(data) > MaxFileSize, nil
+}
+
+// missing reports whether err means the path does not exist.
+func missing(err error) bool {
+	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR)
+}
+
+var lineRe = regexp.MustCompile(`line (\d+)`)
+
+// parseCause is the reason a document does not parse: a fixed message naming
+// the format and, when the parser gives one, the line. Nothing else of the
+// parser's text is kept, since it may quote a value of the file.
+func parseCause(f apply.Format, err error) string {
+	s := "does not parse as " + strings.ToUpper(f.String())
+	if m := lineRe.FindStringSubmatch(err.Error()); m != nil {
+		s += " (line " + m[1] + ")"
+	}
+	return s
+}
+
+// cause is a short, single-line reason for a read error err, without the
+// file's path. A read error never carries file content.
 func cause(err error) string {
 	if pe, ok := errors.AsType[*fs.PathError](err); ok {
 		err = pe.Err
@@ -101,6 +144,11 @@ func (rd *reader) layer(env Env, s Spec, path, base string, rank int, under []st
 	}
 	if s.Settings {
 		l.Keys, l.ManagedKeys = settingKeys(st.doc, under, managed)
+		for _, k := range l.Keys {
+			if slices.Contains(s.IgnoreKeys, k) {
+				l.IgnoredKeys = append(l.IgnoredKeys, k)
+			}
+		}
 	}
 	l.Servers = readServers(st.doc, tables, managed)
 	return l
