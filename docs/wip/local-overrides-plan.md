@@ -1,6 +1,6 @@
 # Plan: working-directory view of native harness files (local overrides)
 
-Status: approved and being implemented in one PR. Kept as the record of the decisions; the reference moves to [cli.md](../cli.md), [design.md](../design.md) and [parity.md](../parity.md).
+Status: implemented in one PR. Kept as the record of the decisions; the reference moves to [cli.md](../cli.md), [design.md](../design.md) and [parity.md](../parity.md).
 
 ## Goal
 
