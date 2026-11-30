@@ -459,7 +459,9 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 		if e.kind != 'k' {
 			continue
 		}
-		if mk := m.path(e.path); mk != "" {
+		// An inline table holds keys like a table section does: mask its
+		// entries one by one, so a managed key inside an unmanaged table shows.
+		if mk := m.path(e.path); mk != "" && !e.inline {
 			edits = append(edits, edit{e.valStart, e.valEnd, `"` + mk + `"`})
 			continue
 		}

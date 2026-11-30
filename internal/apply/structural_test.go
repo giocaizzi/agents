@@ -305,3 +305,45 @@ func dryRunDiff(t *testing.T, file, live string, tg Target) string {
 	}
 	return res.Diff
 }
+
+// A managed key added to a TOML inline table shows in the diff: the entries of
+// the table are masked one by one, so an unmanaged entry stays «unmanaged» and
+// the new one is visible, redacted at a secret position.
+func TestTOMLInlineTableAddedKeyInDiff(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, live string
+		managed    map[string]any
+		want       []string
+		leak       string
+	}{
+		{
+			name:    "env at a secret position",
+			live:    "[mcp_servers.s]\ncommand = 'x'\nenv = { A = 1 }\n",
+			managed: map[string]any{"mcp_servers": map[string]any{"s": map[string]any{"env": map[string]any{"B": "new-pin-999999"}}}},
+			want:    []string{`-env = { A = "«unmanaged»" }`, `+env = { A = "«unmanaged»", B = "«redacted»" }`},
+			leak:    "new-pin-999999",
+		},
+		{
+			name:    "plain inline table",
+			live:    "[tui]\nopts = { a = 'mine' }\n",
+			managed: map[string]any{"tui": map[string]any{"opts": map[string]any{"b": "shown"}}},
+			want:    []string{`-opts = { a = "«unmanaged»" }`, `+opts = { a = "«unmanaged»", b = "shown" }`},
+			leak:    "mine",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			diff := dryRunDiff(t, "c.toml", tc.live, Target{Format: TOML, Managed: tc.managed, Sensitive: []string{"new-pin-999999"}})
+			for _, w := range tc.want {
+				if !strings.Contains(diff, w) {
+					t.Errorf("diff lacks %s:\n%s", w, diff)
+				}
+			}
+			if strings.Contains(diff, tc.leak) {
+				t.Errorf("diff leaks %q:\n%s", tc.leak, diff)
+			}
+		})
+	}
+}
