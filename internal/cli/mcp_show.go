@@ -101,6 +101,15 @@ func mcpTransport(s config.MCPServer) string {
 	return ""
 }
 
+// maskAll sanitizes each item of in after masking its secrets.
+func maskAll(in []string, secrets apply.SecretSet) []string {
+	out := make([]string, len(in))
+	for i, s := range in {
+		out[i] = sanitize(secrets.Mask(s))
+	}
+	return out
+}
+
 func sanitizeAll(in []string) []string {
 	out := make([]string, len(in))
 	for i, s := range in {
@@ -109,11 +118,13 @@ func sanitizeAll(in []string) []string {
 	return out
 }
 
-func newMCPView(name, scope, workspace string, s config.MCPServer, withOAuth bool) mcpServerView {
+// newMCPView is the view of a server; its args and URL print with the
+// secrets of the set masked.
+func newMCPView(name, scope, workspace string, s config.MCPServer, withOAuth bool, secrets apply.SecretSet) mcpServerView {
 	v := mcpServerView{
 		Name: sanitize(name), Scope: sanitize(scope), Workspace: sanitize(workspace),
-		Transport: sanitize(mcpTransport(s)), Command: sanitize(s.Command), Args: sanitizeAll(s.Args),
-		URL: sanitize(s.URL), Env: redactedMap(s.Env), Headers: redactedMap(s.Headers),
+		Transport: sanitize(mcpTransport(s)), Command: sanitize(s.Command), Args: maskAll(s.Args, secrets),
+		URL: sanitize(secrets.Mask(s.URL)), Env: redactedMap(s.Env), Headers: redactedMap(s.Headers),
 		Harnesses: []string{},
 	}
 	if withOAuth && (s.OAuth.ClientID != "" || s.OAuth.CallbackPort != 0) {
@@ -237,8 +248,10 @@ func (d Deps) mcpEntries(r *config.Resolved, withOAuth bool) ([]mcpEntry, error)
 		}
 	}
 	scoped := func(root string) []apply.Target { return scopedTargets(plan.Targets, roots, root) }
+	known := config.Secrets(&r.Config)
+	secrets := apply.NewSecretSet(known)
 	entry := func(name, scope, workspace string, s config.MCPServer, targets []apply.Target) mcpEntry {
-		v := newMCPView(name, scope, workspace, s, withOAuth)
+		v := newMCPView(name, scope, workspace, s, withOAuth, secrets)
 		views, owners := heldBy(targets, name, statuses)
 		v.Harnesses = owners
 		return mcpEntry{view: v, targets: views}
@@ -259,7 +272,7 @@ func (d Deps) mcpEntries(r *config.Resolved, withOAuth bool) ([]mcpEntry, error)
 		for _, name := range slices.Sorted(maps.Keys(w.Servers)) {
 			out = append(out, entry(name, wname, root, w.Servers[name], targets))
 		}
-		src, err := d.sourceEntries(r, wname, root, w, withOAuth)
+		src, err := d.sourceEntries(r, wname, root, w, withOAuth, known)
 		if err != nil {
 			fmt.Fprintf(d.Stderr, "mcp: %s: %v\n", filepath.Join(root, mcpsync.SourceFilename), err)
 			continue
@@ -272,7 +285,7 @@ func (d Deps) mcpEntries(r *config.Resolved, withOAuth bool) ([]mcpEntry, error)
 // sourceEntries lists the servers of the .mcp.json in root that the workspace
 // config does not define, with the files `mcp sync <root>` would write for
 // them. A missing source gives none.
-func (d Deps) sourceEntries(r *config.Resolved, wname, root string, w config.Workspace, withOAuth bool) ([]mcpEntry, error) {
+func (d Deps) sourceEntries(r *config.Resolved, wname, root string, w config.Workspace, withOAuth bool, known []string) ([]mcpEntry, error) {
 	data, err := os.ReadFile(filepath.Join(root, mcpsync.SourceFilename)) //nolint:gosec // the workspace path comes from the user's config
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -300,12 +313,18 @@ func (d Deps) sourceEntries(r *config.Resolved, wname, root string, w config.Wor
 			owners = append(owners, doc.Harness)
 		}
 	}
+	secrets := slices.Clone(known)
+	for name, e := range src.MCPServers {
+		s := sourceServer(e)
+		secrets = append(secrets, config.SecretValues("mcp.servers."+name, s.Headers, s.Env, s.OAuth.ClientID)...)
+	}
+	masked := apply.NewSecretSet(secrets)
 	var out []mcpEntry
 	for _, name := range slices.Sorted(maps.Keys(src.MCPServers)) {
 		if _, dup := w.Servers[name]; dup {
 			continue
 		}
-		v := newMCPView(name, wname, root, sourceServer(src.MCPServers[name]), withOAuth)
+		v := newMCPView(name, wname, root, sourceServer(src.MCPServers[name]), withOAuth, masked)
 		views, _ := heldBy(targets, name, statuses)
 		v.Harnesses = sanitizeAll(owners)
 		out = append(out, mcpEntry{view: v, targets: views})
@@ -390,9 +409,42 @@ func (d Deps) runMCPShow(_ context.Context, args []string) int {
 	return d.showMCPServer(r, fs.Arg(0), *asJSON)
 }
 
+// maskArgsAndURLs masks the secrets of the set in the rows that hold the args
+// or the URL of a server.
+func maskArgsAndURLs(rows []sectionRow, secrets apply.SecretSet) error {
+	for i, row := range rows {
+		if !strings.HasSuffix(row.Key, ".args") && !strings.HasSuffix(row.Key, ".url") {
+			continue
+		}
+		var v any
+		if err := json.Unmarshal(row.Value, &v); err != nil {
+			return fmt.Errorf("format %s: %w", row.Key, err)
+		}
+		switch x := v.(type) {
+		case string:
+			v = secrets.Mask(x)
+		case []any:
+			for j, item := range x {
+				if str, ok := item.(string); ok {
+					x[j] = secrets.Mask(str)
+				}
+			}
+		}
+		val, err := json.Marshal(v)
+		if err != nil {
+			return fmt.Errorf("format %s: %w", row.Key, err)
+		}
+		rows[i].Value = val
+	}
+	return nil
+}
+
 // showMCPConfig prints the resolved mcp section.
 func (d Deps) showMCPConfig(r *config.Resolved, asJSON bool) int {
 	rows, err := sectionRows(r, "mcp", mcpSecret)
+	if err == nil {
+		err = maskArgsAndURLs(rows, apply.NewSecretSet(config.Secrets(&r.Config)))
+	}
 	if err != nil {
 		return d.fail("mcp show", err)
 	}

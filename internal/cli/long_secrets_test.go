@@ -104,15 +104,13 @@ func checkRetiredLongSecret(t *testing.T, harness string, rotate bool) {
 	}
 }
 
-// docs/config.md promises a long literal secret is redacted wherever it
-// appears in the output, args and URLs included; mcp list and mcp show print
-// args and url as configured.
+// mcp list and mcp show mask a long literal secret inside args and URLs, in
+// text and JSON, for a server and for the config rows.
 func TestLongLiteralSecretsRedactedInMCPListShow(t *testing.T) {
 	t.Parallel()
 	for _, args := range [][]string{{"mcp", "list"}, {"mcp", "list", "-json"}, {"mcp", "show", "local"}, {"mcp", "show", "remote", "-json"}, {"mcp", "show"}, {"mcp", "show", "-json"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: mcp list/show print args and url unredacted")
 			e := newStdEnv(t, "")
 			cfg := e.writeConfig(t, longSecretConfig(longTok))
 			if code := e.run(append(args, "-file", cfg)...); code != 0 {
