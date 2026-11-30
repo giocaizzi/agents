@@ -340,3 +340,70 @@ func FuzzNativeRedaction(f *testing.F) {
 		}
 	})
 }
+
+// Round 4 review: secrets the allowlist still prints. Each subtest asserts the
+// wanted behaviour and is skipped as an x-failure until the redactor is fixed.
+func TestNativeRedactionAllowlistGaps(t *testing.T) {
+	t.Parallel()
+	secrets := apply.NewSecretSet(nil)
+	// Split so that secret scanners do not flag the fixtures.
+	const (
+		amzExample = "wJalrXUtnFEMI/K7MDENG/" + "bPxRfiCYEXAMPLEKEY"
+		b64        = "q8Zx+3Lm/Pw9Rk+" + "T2vB/7nYc+K1dH/0s"
+		liveTok    = "sk-live-" + "abc123"
+		hexTok     = "9f86d081884c7d659a2f" + "eaa0c55ad015a3bf4f1b"
+	)
+	args := []struct {
+		name, secret string
+		in           []string
+	}{
+		// Major: flagRE takes a value glued to a short flag for a flag name;
+		// docs/cli.md says only flag names print. mysql -p<password> is the
+		// usual way to pass a password on a command line.
+		{"attached -p password", "Hunter2Secret", []string{"-pHunter2Secret", "appdb"}},
+		{"attached -a password", "RedisPass1", []string{"-aRedisPass1"}},
+		{"attached -k key", "MySecretKey99", []string{"pkg", "-kMySecretKey99"}},
+		// Major: "/" and "+" split the token runs, so base64 secrets pass
+		// tokenLike as path-like words although docs/cli.md hides "a word
+		// that looks like a token". The AWS documentation example key;
+		// about 14% of random 40-character base64 keys print.
+		{"AWS secret access key", amzExample, []string{"serve", amzExample}},
+		{"base64 with plus and slash", b64, []string{b64}},
+		// Minor: -p is a password flag for mongosh and sshpass; a port value
+		// is digits only.
+		{"-p takes a password", "Hunter2Secret", []string{"-u", "admin", "-p", "Hunter2Secret"}},
+	}
+	for _, tt := range args {
+		t.Run("xfail: args "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: nativeArgs prints this secret")
+			if got := sanitizeAll(nativeArgs(tt.in, secrets)); strings.Contains(strings.Join(got, " "), tt.secret) {
+				t.Errorf("nativeArgs(%q) = %q, prints the secret", tt.in, got)
+			}
+		})
+	}
+	t.Run("xfail: token-looking host", func(t *testing.T) {
+		t.Parallel()
+		// Minor: args apply tokenLike, the URL host does not.
+		t.Skip("xfail: nativeURL prints a token-looking subdomain")
+		const tok = "9f86d081884c7d659a2feaa0c55ad015"
+		if got := nativeURL("https://"+tok+".mcp.example.com/sse", secrets); strings.Contains(got, tok) {
+			t.Errorf("nativeURL = %q, prints the token", got)
+		}
+	})
+	commands := []struct{ name, in, secret string }{
+		// Minor: a command that is not a URL is printed with only known
+		// secrets masked; it is not allowlisted.
+		{"assignment in command", "X=" + liveTok + " npx", liveTok},
+		{"token in command path", "/opt/run-" + hexTok, hexTok},
+	}
+	for _, tt := range commands {
+		t.Run("xfail: command "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: nativeCommand prints this secret")
+			if got := nativeCommand(tt.in, secrets); strings.Contains(got, tt.secret) {
+				t.Errorf("nativeCommand(%q) = %q, prints the secret", tt.in, got)
+			}
+		})
+	}
+}
