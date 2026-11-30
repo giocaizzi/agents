@@ -29,7 +29,7 @@ Which harness supports which key, where `agents` writes it and why it does not i
 
 ### Manifest-only deletion
 
-`agents` records the keys it writes in `<state>/apply.json` and removes only keys listed there. A key `agents` never wrote is never deleted, whatever its name. The one exception is a short per-target legacy list of keys an earlier tool wrote, deleted once on the first apply of a path (no manifest entry yet), so an upgrade cleans up after itself without a standing deletion rule. A run narrowed by `-harnesses` or `AGENTS_HARNESSES` is a filter, not a new selection: it retires nothing owned by a harness it leaves out, and keeps those manifest entries. Only the config file and its OS and profile overlays select persistently.
+`agents` records the keys it writes in `<state>/apply.json` and removes only keys listed there. A key `agents` never wrote is never deleted, whatever its name. The one exception is a short per-target legacy list of keys an earlier tool wrote, deleted once on the first apply of a path (no manifest entry yet), so an upgrade cleans up after itself without a standing deletion rule. A run narrowed by `-harnesses` or `AGENTS_HARNESSES` is a filter, not a new selection: it retires nothing owned by a harness it leaves out, and keeps those manifest entries. Only the top-level `harnesses` key of the config file (or the file named by `AGENTS_CONFIG` or `-file`) selects persistently.
 
 ### Install-state-only removal
 

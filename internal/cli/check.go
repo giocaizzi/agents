@@ -185,6 +185,9 @@ func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding
 	if in.Prune && in.Detected {
 		out = append(out, finding.Warn("install.prune", "prune needs an explicit harnesses list"))
 	}
+	if in.Prune && in.Narrowed {
+		out = append(out, finding.Warn("install.prune", "prune is refused when -harnesses or AGENTS_HARNESSES narrows the run"))
+	}
 	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {
 		return append(out, finding.New("install", "%v", err))

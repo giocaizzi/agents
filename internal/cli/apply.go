@@ -68,8 +68,8 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 }
 
 // narrowedRun reports a run whose harnesses come from -harnesses or
-// AGENTS_HARNESSES: a filter on the run, not a new selection. Only the config
-// file and its OS and profile overlays select persistently.
+// AGENTS_HARNESSES: a filter on the run, not a new selection. Only the
+// top-level harnesses key of the config file selects persistently.
 func narrowedRun(r *config.Resolved) bool {
 	switch r.Origin["harnesses"] {
 	case "flag -harnesses", "env AGENTS_HARNESSES":
@@ -79,8 +79,8 @@ func narrowedRun(r *config.Resolved) bool {
 }
 
 // fileEngine is the apply engine for the native files of r. A narrowed run
-// (-harnesses or AGENTS_HARNESSES) retires only the files of the harnesses it covers and leaves
-// the others' files and manifest entries alone.
+// (-harnesses or AGENTS_HARNESSES) retires only the files of the harnesses it
+// covers and leaves the others' files and manifest entries alone.
 func fileEngine(r *config.Resolved, dry bool) apply.Engine {
 	e := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: dry}
 	if narrowedRun(r) {

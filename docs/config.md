@@ -75,7 +75,7 @@ The profile is chosen by `-profile`, else `AGENTS_PROFILE`, else the `profile` k
 
 Harnesses: when `harnesses` is unset in every layer, agents selects those whose home exists (`~/.claude`, `~/.copilot`, the VS Code user directory, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp`, `~/.gemini/antigravity-cli`). `config show -origin` reports `auto-detect`. Valid names: `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `omp`, `antigravity`.
 
-`harnesses = []` (YAML: `harnesses: []`) explicitly selects nothing: no harness files are produced and no CLIs are installed. With pruning enabled it removes every CLI recorded as agents-installed, and only those. Previously managed files still follow the apply manifest's retirement rules. To auto-detect, omit the key entirely. Empty `AGENTS_HARNESSES` and `-harnesses ""` do not override the selection. A selection from `AGENTS_HARNESSES` or `-harnesses` narrows the run: it never retires the files of harnesses it leaves out and refuses pruning; only the config file and its OS and profile overlays select persistently.
+`harnesses = []` (YAML: `harnesses: []`) explicitly selects nothing: no harness files are produced and no CLIs are installed. With pruning enabled it removes every CLI recorded as agents-installed, and only those. Previously managed files still follow the apply manifest's retirement rules. To auto-detect, omit the key entirely. Empty `AGENTS_HARNESSES` and `-harnesses ""` do not override the selection. A selection from `AGENTS_HARNESSES` or `-harnesses` narrows the run: it never retires the files of harnesses it leaves out and refuses pruning; only the top-level `harnesses` key of the config file (or the file named by `AGENTS_CONFIG` or `-file`) selects persistently.
 
 ## Variables, paths and secrets
 
@@ -123,9 +123,9 @@ pi = "npm"
 codex = "npm"
 ```
 
-An absent `harnesses` key auto-detects homes but never triggers CLI installation. An explicit list from the config, an OS/profile overlay, `AGENTS_HARNESSES` or `-harnesses` can trigger installation. A CLI already found on `PATH` or at a known native install path is left alone and is not adopted into install state.
+An absent `harnesses` key auto-detects homes but never triggers CLI installation. An explicit list from the config file, `AGENTS_HARNESSES` or `-harnesses` can trigger installation. A CLI already found on `PATH` or at a known native install path is left alone and is not adopted into install state.
 
-Pruning requires an explicit `harnesses` list and is refused when `-harnesses` or `AGENTS_HARNESSES` narrows a run. Select persistently in the config file or an OS/profile overlay instead. `install.enabled = false` does not disable pruning. CLI removal uses only `<state>/install.json`; it does not remove harness settings or instruction files. See [Install-state-only removal](design.md#install-state-only-removal).
+Pruning requires an explicit `harnesses` list and is refused when `-harnesses` or `AGENTS_HARNESSES` narrows a run. Select persistently with the top-level `harnesses` key of the config file (or the file named by `AGENTS_CONFIG` or `-file`) instead. `install.enabled = false` does not disable pruning. CLI removal uses only `<state>/install.json`; it does not remove harness settings or instruction files. See [Install-state-only removal](design.md#install-state-only-removal).
 
 ## `[autonomy]`
 
