@@ -32,11 +32,17 @@ type tomlScalar struct {
 	path       []string // full key path; an array element adds its index
 	start, end int      // span of the literal, quotes included
 	value      string   // decoded
+	other      bool     // not a string: value is the raw text of a number, boolean or date
 }
 
-// collectTOMLScalars appends the strings under the value node n, at path.
+// collectTOMLScalars appends the scalars under the value node n, at path.
 func collectTOMLScalars(n *unstable.Node, path []string, out *[]tomlScalar) {
-	switch n.Kind { //nolint:exhaustive // numbers, booleans and dates hold no secret text
+	switch n.Kind { //nolint:exhaustive // a table or a comment is no scalar
+	case unstable.Integer, unstable.Float, unstable.Bool:
+		if n.Raw.Length > 0 {
+			start := int(n.Raw.Offset)
+			*out = append(*out, tomlScalar{path: path, start: start, end: start + int(n.Raw.Length), value: string(n.Data), other: true})
+		}
 	case unstable.String:
 		if n.Raw.Length > 0 {
 			start := int(n.Raw.Offset)
@@ -461,6 +467,12 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 				edits = append(edits, edit{sc.start, sc.end, `"` + mk + `"`})
 				continue
 			}
+			if sc.other {
+				if mk := m.scalarMark(sc.path, src[sc.start:sc.end]); mk != "" {
+					edits = append(edits, edit{sc.start, sc.end, `"` + mk + `"`})
+				}
+				continue
+			}
 			out, whole := m.str(sc.path, sc.value)
 			switch {
 			case whole:
@@ -470,7 +482,63 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 			}
 		}
 	}
+	if m.comment != nil {
+		for _, c := range tomlComments(src) {
+			if out := m.comment(src[c[0]:c[1]]); out != src[c[0]:c[1]] {
+				edits = append(edits, edit{c[0], c[1], out})
+			}
+		}
+	}
 	return applyEdits(src, edits)
+}
+
+// tomlComments returns the span of every comment of src, a document that
+// parses: from its # to the end of its line. A # inside a string is not one.
+func tomlComments(src string) [][2]int {
+	var out [][2]int
+	for i := 0; i < len(src); {
+		switch c := src[i]; {
+		case c == '#':
+			end := lineEnd(src, i)
+			out = append(out, [2]int{i, end})
+			i = end
+		case c == '"' || c == '\'':
+			i = skipTOMLString(src, i)
+		default:
+			i++
+		}
+	}
+	return out
+}
+
+// skipTOMLString returns the offset after the string literal that starts at i.
+func skipTOMLString(src string, i int) int {
+	q := src[i]
+	triple := strings.Repeat(string(q), 3)
+	if strings.HasPrefix(src[i:], triple) {
+		for j := i + 3; j < len(src); j++ {
+			switch {
+			case q == '"' && src[j] == '\\':
+				j++
+			case strings.HasPrefix(src[j:], triple):
+				j += 3
+				for j < len(src) && src[j] == q { // up to two more quotes belong to the string
+					j++
+				}
+				return j
+			}
+		}
+		return len(src)
+	}
+	for j := i + 1; j < len(src) && src[j] != '\n'; j++ {
+		switch {
+		case q == '"' && src[j] == '\\':
+			j++
+		case src[j] == q:
+			return j + 1
+		}
+	}
+	return len(src)
 }
 
 // tomlLike is s as a TOML string written like the literal raw: a single-line

@@ -300,7 +300,20 @@ func maskYAML(src string, m scalarMasker) (string, error) {
 	if root.Kind == yaml.MappingNode {
 		maskYAMLMapping(root, nil, m)
 	}
+	if m.comment != nil {
+		maskYAMLComments(&doc, m.comment)
+	}
 	return encodeYAMLNode(&doc)
+}
+
+// maskYAMLComments rewrites the comments of n and its descendants through f.
+func maskYAMLComments(n *yaml.Node, f func(string) string) {
+	n.HeadComment = f(n.HeadComment)
+	n.LineComment = f(n.LineComment)
+	n.FootComment = f(n.FootComment)
+	for _, c := range n.Content {
+		maskYAMLComments(c, f)
+	}
 }
 
 func maskYAMLMapping(n *yaml.Node, path []string, m scalarMasker) {
@@ -332,6 +345,10 @@ func maskYAMLValue(n *yaml.Node, i int, path []string, m scalarMasker) {
 			n.Content[i] = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Style: yaml.DoubleQuotedStyle, Value: out}
 		case out != vn.Value:
 			vn.Value = out
+		}
+	case vn.Kind == yaml.ScalarNode:
+		if mk := m.scalarMark(path, vn.Value); mk != "" {
+			n.Content[i] = &yaml.Node{Kind: yaml.ScalarNode, Tag: tagStr, Style: yaml.DoubleQuotedStyle, Value: mk}
 		}
 	}
 }

@@ -57,6 +57,7 @@ func buildDiff(t Target, managed [][]string, oldText, newText string) string {
 // diff, what stands in for it. Keys and structure are never touched.
 type diffMasker struct {
 	secretAt       func(path []string, v string) string // substring masking by position
+	set            SecretSet
 	isManaged      func(path []string) bool
 	retired, exact map[string]bool
 	legacy         [][]string
@@ -70,6 +71,7 @@ func newDiffMasker(t Target, managed [][]string, oldDoc, newDoc *Object) *diffMa
 	set := newSecretSet(pool, t.Sensitive)
 	return &diffMasker{
 		secretAt: set.maskAt,
+		set:      set,
 		isManaged: func(path []string) bool {
 			return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
 		},
@@ -106,6 +108,16 @@ func (d *diffMasker) masker(old bool) scalarMasker {
 			}
 			return ""
 		},
+		scalar: func(_ []string, raw string) string {
+			switch {
+			case old && d.retired[raw]:
+				return removedMark
+			case d.exact[raw] || d.set.Known(raw):
+				return redactedMark
+			}
+			return ""
+		},
+		comment: d.set.Mask,
 		str: func(path []string, v string) (string, bool) {
 			switch {
 			case SecretPath(path):

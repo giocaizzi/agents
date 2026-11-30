@@ -24,6 +24,20 @@ type scalarMasker struct {
 	// result is a mark that replaces the scalar as a double-quoted string;
 	// otherwise it is the new decoded text, written in the original quoting.
 	str func(path []string, v string) (out string, whole bool)
+	// scalar returns the mark that replaces the non-string scalar written raw
+	// (a number, a boolean) at path, or "" to keep it; nil keeps them all.
+	scalar func(path []string, raw string) string
+	// comment returns the comment text with its secrets replaced; nil keeps
+	// the comments.
+	comment func(text string) string
+}
+
+// scalarMark returns the mark for a non-string scalar, or "".
+func (m scalarMasker) scalarMark(path []string, raw string) string {
+	if m.scalar == nil {
+		return ""
+	}
+	return m.scalar(path, raw)
 }
 
 // SecretSet holds the secret values to mask inside strings: the literal ones of
@@ -32,6 +46,7 @@ type scalarMasker struct {
 // length, which are replaced inside every string value.
 type SecretSet struct {
 	args, anywhere *strings.Replacer
+	known          map[string]bool // the secrets of args, as written
 }
 
 // NewSecretSet returns the set of the secrets that are long enough to be
@@ -44,8 +59,17 @@ func newSecretSet(args, anywhere []string) SecretSet {
 	long := slices.DeleteFunc(slices.Clone(args), func(s string) bool {
 		return utf8.RuneCountInString(s) < MinSubstringSecret
 	})
-	return SecretSet{args: replacerOf(slices.Concat(long, anywhere)), anywhere: replacerOf(anywhere)}
+	all := slices.Concat(long, anywhere)
+	known := make(map[string]bool, len(all))
+	for _, s := range all {
+		known[s] = s != ""
+	}
+	return SecretSet{args: replacerOf(all), anywhere: replacerOf(anywhere), known: known}
 }
+
+// Known reports whether v, the text of a non-string scalar, is a whole secret
+// of the set.
+func (s SecretSet) Known(v string) bool { return s.known[v] }
 
 // replacerOf returns a replacer of the non-empty secrets, in the forms a
 // decoded string can hold them (raw, query and path escaped), longest first;

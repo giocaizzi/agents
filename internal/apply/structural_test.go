@@ -108,11 +108,14 @@ func TestSensitiveOutsideStringScalarsRedacted(t *testing.T) {
 		{"json number", "s.json", "{\n  \"my_token\": " + num + "\n}\n", JSON, map[string]any{"my_token": num}, num},
 		{"yaml plain int", "c.yml", "my_token: " + num + "\n", YAML, map[string]any{"my_token": num}, num},
 		{"jsonc comment", "o.jsonc", "{\n  // token: " + word + "\n  \"a\": \"b\"\n}\n", JSONC, map[string]any{"a": "c", "t": word}, word},
+		{"jsonc block comment", "o.jsonc", "{\n  /* " + word + " */ \"a\": \"b\"\n}\n", JSONC, map[string]any{"a": "c", "t": word}, word},
+		{"toml integer", "c.toml", "my_token = " + num + "\n", TOML, map[string]any{"my_token": num}, num},
+		{"toml comment", "c.toml", "# token: " + word + "\na = \"b\"\nb = 1 # " + word + "\n", TOML, map[string]any{"a": "c", "t": word}, word},
+		{"yaml comment", "c.yml", "# token: " + word + "\na: b # " + word + "\n", YAML, map[string]any{"a": "c", "t": word}, word},
 	}
 	for _, tc := range cases {
-		t.Run("xfail: "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: Sensitive values outside string scalars are no longer redacted in diffs")
 			dir := t.TempDir()
 			path := filepath.Join(dir, tc.file)
 			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
