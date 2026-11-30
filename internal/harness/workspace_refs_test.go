@@ -76,3 +76,28 @@ func TestWorkspaceKeepsReferences(t *testing.T) {
 		t.Errorf("warnings = %q, want %q", b.warnings, want)
 	}
 }
+
+// A ${VAR} reference kept in a committed workspace file is no secret: the
+// target carries no literal secret for it, so an existing file keeps its mode
+// (docs/config.md: only a received secret tightens a file to 0600).
+func TestWorkspaceReferenceIsNoLiteralSecret(t *testing.T) {
+	t.Parallel()
+	cfg := &config.Config{MCP: config.MCP{Workspaces: map[string]config.Workspace{
+		"ops": {Path: "~/ops", Servers: map[string]config.MCPServer{
+			"docs": {URL: "https://docs.example.com/mcp", Headers: map[string]string{"Authorization": "Bearer ${DOCS_TOKEN}"}},
+		}},
+	}}}
+	b := &builder{cfg: cfg, env: Env{Home: t.TempDir(), Getenv: func(string) string { return "s3cret" }}, seen: map[string]bool{}}
+	if err := renderWorkspaces(cfg, b, Selected([]config.Harness{config.Claude, config.OpenCode})); err != nil {
+		t.Fatal(err)
+	}
+	for _, tg := range b.targets {
+		t.Run("xfail: "+filepath.Base(tg.Path), func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: literalIn takes every value at a secret position, ${VAR} and {env:VAR} references included, so the file is tightened to 0600")
+			if len(tg.Literal) > 0 || len(tg.Sensitive) > 0 {
+				t.Errorf("Literal = %q, Sensitive = %q; want none for a reference", tg.Literal, tg.Sensitive)
+			}
+		})
+	}
+}

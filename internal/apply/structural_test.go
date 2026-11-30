@@ -1,7 +1,6 @@
 package apply
 
 import (
-	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -94,8 +93,7 @@ func TestMaskTextReplacesSecretsInsideArgsAndURL(t *testing.T) {
 }
 
 // An expanded secret the live file holds outside a string scalar (a JSON
-// number, a plain YAML int, a JSONC comment) prints in clear on the - side:
-// the masks only visit string scalars.
+// number, a plain YAML int, a JSONC comment) prints redacted on the - side.
 func TestSensitiveOutsideStringScalarsRedacted(t *testing.T) {
 	t.Parallel()
 	const num, word = "98765432101", "SensitiveCMT1x"
@@ -116,28 +114,18 @@ func TestSensitiveOutsideStringScalarsRedacted(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			path := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			e := engineIn(dir)
-			e.DryRun = true
-			res := runOne(t, e, Target{Path: path, Format: tc.f, Managed: tc.managed, Sensitive: []string{tc.secret}})
-			if res.Err != nil {
-				t.Fatal(res.Err)
-			}
-			if strings.Contains(res.Diff, tc.secret) {
-				t.Errorf("diff leaks %q:\n%s", tc.secret, res.Diff)
+			diff := dryRunDiff(t, tc.file, tc.live, Target{Format: tc.f, Managed: tc.managed, Sensitive: []string{tc.secret}})
+			if strings.Contains(diff, tc.secret) {
+				t.Errorf("diff leaks %q:\n%s", tc.secret, diff)
 			}
 		})
 	}
 }
 
 // A live value at a secret position (an env or headers leaf) that is not a
-// string prints in clear on the - side when it is not itself a known secret:
-// the previous token of a rotation, or a literal under 8 characters. The
-// scalar mask marks any scalar at a secret position, TOML dates included.
+// string prints redacted on the - side even when it is not itself a known
+// secret: the previous token of a rotation, or a literal under 8 characters.
+// The scalar mask marks any scalar at a secret position, TOML dates included.
 func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 	t.Parallel()
 	server := func(root, val string) map[string]any {
@@ -173,21 +161,11 @@ func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			path := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			e := engineIn(dir)
-			e.DryRun = true
 			tg := tc.tg
-			tg.Path, tg.Format, tg.Managed = path, tc.f, tc.managed
-			res := runOne(t, e, tg)
-			if res.Err != nil {
-				t.Fatal(res.Err)
-			}
-			if strings.Contains(res.Diff, tc.old) {
-				t.Errorf("diff leaks %q:\n%s", tc.old, res.Diff)
+			tg.Format, tg.Managed = tc.f, tc.managed
+			diff := dryRunDiff(t, tc.file, tc.live, tg)
+			if strings.Contains(diff, tc.old) {
+				t.Errorf("diff leaks %q:\n%s", tc.old, diff)
 			}
 		})
 	}
@@ -219,19 +197,9 @@ func TestNonStringUnderSecretPositionPolish(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			dir := t.TempDir()
-			path := filepath.Join(dir, "c.json")
-			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			e := engineIn(dir)
-			e.DryRun = true
-			res := runOne(t, e, Target{Path: path, Format: JSON, Managed: managed, Sensitive: []string{"new-pin-999999"}})
-			if res.Err != nil {
-				t.Fatal(res.Err)
-			}
-			if msg := tc.check(res.Diff); msg != "" {
-				t.Errorf("%s:\n%s", msg, res.Diff)
+			diff := dryRunDiff(t, "c.json", tc.live, Target{Format: JSON, Managed: managed, Sensitive: []string{"new-pin-999999"}})
+			if msg := tc.check(diff); msg != "" {
+				t.Errorf("%s:\n%s", msg, diff)
 			}
 		})
 	}
@@ -279,25 +247,15 @@ func TestNestedSecretScalarsMasked(t *testing.T) {
 			if got := (Target{Format: tc.f}).Redact(tc.live); strings.Contains(got, tok) {
 				t.Errorf("Redact leaks %q:\n%s", tok, got)
 			}
-			dir := t.TempDir()
-			path := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			e := engineIn(dir)
-			e.DryRun = true
 			managed := map[string]any{tc.root: map[string]any{"s": map[string]any{"command": "x", "env": map[string]any{"PIN": tc.pin}}}}
-			res := runOne(t, e, Target{Path: path, Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
-			if res.Err != nil {
-				t.Fatal(res.Err)
-			}
+			diff := dryRunDiff(t, tc.file, tc.live, Target{Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
 			for _, leak := range []string{tok, "new-pin-999999", "99999999"} {
-				if strings.Contains(res.Diff, leak) {
-					t.Errorf("diff leaks %q:\n%s", leak, res.Diff)
+				if strings.Contains(diff, leak) {
+					t.Errorf("diff leaks %q:\n%s", leak, diff)
 				}
 			}
-			if !strings.Contains(res.Diff, changedMark) {
-				t.Errorf("no %s mark:\n%s", changedMark, res.Diff)
+			if !strings.Contains(diff, changedMark) {
+				t.Errorf("no %s mark:\n%s", changedMark, diff)
 			}
 		})
 	}
@@ -323,21 +281,27 @@ func TestNumberSecretMaskedInCommentsAndArgs(t *testing.T) {
 			if got := (Target{Format: tc.f}).Redact(tc.live); strings.Contains(got, tok) {
 				t.Errorf("Redact leaks %q:\n%s", tok, got)
 			}
-			dir := t.TempDir()
-			path := filepath.Join(dir, tc.file)
-			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
-				t.Fatal(err)
-			}
-			e := engineIn(dir)
-			e.DryRun = true
 			managed := map[string]any{"mcpServers": map[string]any{"s": map[string]any{"command": "x", "args": []any{"--pin=87654321"}, "env": map[string]any{"PIN": "new-pin-999999"}}}}
-			res := runOne(t, e, Target{Path: path, Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
-			if res.Err != nil {
-				t.Fatal(res.Err)
-			}
-			if strings.Contains(res.Diff, tok) {
-				t.Errorf("diff leaks %q:\n%s", tok, res.Diff)
+			diff := dryRunDiff(t, tc.file, tc.live, Target{Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
+			if strings.Contains(diff, tok) {
+				t.Errorf("diff leaks %q:\n%s", tok, diff)
 			}
 		})
 	}
+}
+
+// dryRunDiff writes live to file in a new directory, dry-runs tg against it
+// and returns the diff.
+func dryRunDiff(t *testing.T, file, live string, tg Target) string {
+	t.Helper()
+	dir := t.TempDir()
+	tg.Path = filepath.Join(dir, file)
+	writeFileT(t, tg.Path, live)
+	e := engineIn(dir)
+	e.DryRun = true
+	res := runOne(t, e, tg)
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	return res.Diff
 }
