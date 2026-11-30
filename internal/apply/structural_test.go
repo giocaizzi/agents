@@ -7,6 +7,17 @@ import (
 
 const structTok = "long-tok-S3CRET"
 
+// A secret equal to a structural key does not rewrite the key: the mask works
+// on values, so the short secrets of the server stay redacted by position.
+func TestRedactNeverRewritesKeys(t *testing.T) {
+	t.Parallel()
+	text := `{"mcpServers":{"s":{"command":"run","env":{"A":"mcpServers","B":"tok7chr"}}}}`
+	got := Target{Format: JSON, Literal: []string{"mcpServers", "tok7chr"}}.Redact(text)
+	if strings.Contains(got, "tok7chr") || !strings.Contains(got, `"mcpServers":{"s"`) || !strings.Contains(got, `"command":"run"`) {
+		t.Errorf("Redact = %s", got)
+	}
+}
+
 // The long secret is replaced inside the decoded args items and URL of a
 // server, whatever the quoting of the file, and the keys stay.
 func TestMaskTextReplacesSecretsInsideArgsAndURL(t *testing.T) {

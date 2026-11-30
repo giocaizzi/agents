@@ -122,14 +122,13 @@ func TestLongLiteralSecretsRedactedInMCPListShow(t *testing.T) {
 }
 
 // A long literal equal to the MCP root key of the native file (mcpServers,
-// mcp_servers) is substituted before the key positions are parsed, so render
-// finds no secret position and prints the server's short secrets in clear.
+// mcp_servers) never rewrites that key, so the key positions still hold and
+// render keeps the server's short secrets redacted.
 func TestLongLiteralSecretEqualToRootKeyKeepsShortRedacted(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ harness, root string }{{"claude", "mcpServers"}, {"codex", "mcp_servers"}} {
 		t.Run(tc.harness, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: Target.Redact substitutes long literals before it parses the key positions")
 			e := newStdEnv(t, "")
 			cfg := e.writeConfig(t, "schema_version = 1\nharnesses = [\""+tc.harness+"\"]\n[mcp.servers.local]\ncommand = \"local-server\"\nenv = { W = \""+tc.root+"\", K = \""+shortTok+"\" }\n")
 			if code := e.run("render", "-full", "-file", cfg); code != 0 {
