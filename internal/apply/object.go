@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"math/big"
 	"reflect"
 	"sort"
@@ -163,12 +164,39 @@ func normalize(v any) (any, error) {
 		if isTOMLTime(v) {
 			return v, nil
 		}
+		if n, ok := specialFloat(v); ok {
+			return n, nil
+		}
 		raw, err := marshalPlain(v)
 		if err != nil {
 			return nil, fmt.Errorf("normalize %T: %w", v, err)
 		}
 		return decodeJSON(raw)
 	}
+}
+
+// specialFloat returns the TOML literal (inf, -inf or nan) of an infinite or
+// NaN float, which JSON cannot encode, as a number of the document model. A
+// TOML file writes it back as is; a JSON file refuses it.
+func specialFloat(v any) (json.Number, bool) {
+	var f float64
+	switch t := v.(type) {
+	case float64:
+		f = t
+	case float32:
+		f = float64(t)
+	default:
+		return "", false
+	}
+	switch {
+	case math.IsNaN(f):
+		return "nan", true
+	case math.IsInf(f, 1):
+		return "inf", true
+	case math.IsInf(f, -1):
+		return "-inf", true
+	}
+	return "", false
 }
 
 func normalizeObject(keys []string, values map[string]any) (*Object, error) {
