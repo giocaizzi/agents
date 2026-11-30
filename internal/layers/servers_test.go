@@ -27,8 +27,17 @@ func TestReadServersShapes(t *testing.T) {
 				"bare":"not an object"}}`,
 			tables: mcpServers,
 			want: []Server{
-				{Name: "alpha", Transport: "stdio", Command: "npx", Args: []string{"-y", "pkg"}, Env: map[string]string{"API_KEY": "k", "N": "3"}, KeyPath: []string{"mcpServers", "alpha"}},
+				{Name: "alpha", Transport: "stdio", Command: "npx", Args: []string{"-y", "pkg", "7"}, Env: map[string]string{"API_KEY": "k", "N": "3"}, KeyPath: []string{"mcpServers", "alpha"}},
 				{Name: "zeta", Transport: "http", URL: "https://example.com/mcp", Headers: map[string]string{"Authorization": "Bearer tok"}, ClientID: "cid", KeyPath: []string{"mcpServers", "zeta"}},
+			},
+		},
+		{
+			name:   "non-string args keep their position",
+			format: apply.JSON,
+			text:   `{"mcpServers":{"a":{"command":"srv","args":["--port",8080,true,{"k":"v"},[1],null,1.5,"x"]}}}`,
+			tables: mcpServers,
+			want: []Server{
+				{Name: "a", Transport: "stdio", Command: "srv", Args: []string{"--port", "8080", "true", apply.RedactedMark, apply.RedactedMark, apply.RedactedMark, "1.5", "x"}, KeyPath: []string{"mcpServers", "a"}},
 			},
 		},
 		{

@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -189,5 +191,94 @@ func TestNativeIgnoredSettingsAndLayers(t *testing.T) {
 	assertGolden(t, "screen_native_ignored_settings", b.String())
 	if cl := harnessLayerViews(ls, "claude"); cl[1].IgnoredServers == "" || cl[0].IgnoredKeys == nil || len(cl[0].IgnoredKeys) != 0 {
 		t.Errorf("claude layers = %+v", cl)
+	}
+}
+
+// hostileShapes are secret-bearing URL and arg shapes from review, each
+// embedding the marker s.
+func hostileShapes(s string) (urls, args []string) {
+	urls = []string{
+		"https:/u:" + s + "@mcp.example.com/x", "https:///u:" + s + "@mcp.example.com/x",
+		"https://user:" + s + "#rest@mcp.example.com/x", "https://user:" + s + "?rest@mcp.example.com/x",
+		"https://a.example/x,https://u:" + s + "@b.example/x", "https:u:" + s + "@mcp.example.com/x",
+		"https://mcp.example.com/p;token=" + s, "https://mcp.example.com/p?k=" + s,
+	}
+	args = []string{
+		"-y", "mcp-remote", "--env=GITHUB_TOKEN=" + s, "-e GITHUB_TOKEN=" + s, "--token\t" + s,
+		"--token", "-" + s, "--x", s, "--header", "Authorization: Bearer " + s, "--token " + s,
+		"https://a.example/x,https://u:" + s + "@b.example/x", "https:/u:" + s + "@h/x",
+		"--url=https://u:" + s + "@h/x", "--port", "8080",
+	}
+	return urls, args
+}
+
+// Every native view of hostile shapes read from claude, codex and opencode
+// files prints no secret.
+func TestNativeHostileShapesDoNotLeak(t *testing.T) {
+	t.Parallel()
+	const marker = "SEKRETCLI0123456789"
+	urls, args := hostileShapes(marker)
+	files := map[string]string{".git/HEAD": "ref: refs/heads/main\n"}
+	claude := make([]string, 0, len(urls)+1)
+	names := make([]string, 0, len(urls)+5)
+	for i, u := range urls {
+		name := "u" + strconv.Itoa(i)
+		names = append(names, name)
+		claude = append(claude, strconv.Quote(name)+`:{"url":`+strconv.Quote(u)+`}`)
+	}
+	argsJSON, err := json.Marshal(args)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claude = append(claude, `"cl":{"command":"npx","args":`+string(argsJSON)+`}`)
+	files[".mcp.json"] = `{"mcpServers":{` + strings.Join(claude, ",") + `}}`
+	files[".codex/config.toml"] = "[mcp_servers.cx]\ncommand = \"npx\"\nargs = " + string(argsJSON) + "\n" +
+		"[mcp_servers.cxu]\nurl = " + strconv.Quote(urls[0]) + "\n"
+	cmdJSON, err := json.Marshal(append([]string{"npx"}, args...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	files[".opencode/opencode.json"] = `{"mcp":{"oc":{"type":"local","command":` + string(cmdJSON) + `},"ocu":{"type":"remote","url":` + strconv.Quote(urls[4]) + `}}}`
+	proj := writeTree(t, t.TempDir(), files)
+	names = append(names, "cl", "cx", "cxu", "oc", "ocu")
+
+	runs := make([][]string, 0, 2+2*len(names))
+	runs = append(runs, []string{"mcp", "list", "-dir", proj}, []string{"mcp", "list", "-json", "-dir", proj})
+	for _, n := range names {
+		runs = append(runs, []string{"mcp", "show", n, "-dir", proj}, []string{"mcp", "show", n, "-json", "-dir", proj})
+	}
+	for _, run := range runs {
+		d, out, errb, _ := hermeticEnv(t, "harnesses = [\"claude\", \"copilot\", \"codex\", \"opencode\"]\n")
+		if code := d.Run(context.Background(), run); code != 0 {
+			t.Fatalf("%v: exit = %d, stderr %q", run, code, errb.String())
+		}
+		if strings.Contains(out.String(), marker) || strings.Contains(errb.String(), marker) {
+			t.Errorf("%v prints the secret:\n%s%s", run, out.String(), errb.String())
+		}
+	}
+}
+
+// Plain parts of a native server stay readable.
+func TestNativeReadableParts(t *testing.T) {
+	t.Parallel()
+	proj := writeTree(t, t.TempDir(), map[string]string{
+		".git/HEAD": "ref: refs/heads/main\n",
+		".mcp.json": `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-x","/srv/mcp/server.js","--port","8080","--transport","sse"]},"rm":{"type":"sse","url":"https://mcp.example.com/sse"}}}`,
+	})
+	d, out, errb, _ := hermeticEnv(t, "harnesses = [\"claude\"]\n")
+	if code := d.Run(context.Background(), []string{"mcp", "show", "fs", "-dir", proj}); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, errb.String())
+	}
+	for _, want := range []string{"-y", "@modelcontextprotocol/server-x", "/srv/mcp/server.js", "--port", "8080", "--transport", "sse"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("fs lost %q:\n%s", want, out.String())
+		}
+	}
+	d, out, errb, _ = hermeticEnv(t, "harnesses = [\"claude\"]\n")
+	if code := d.Run(context.Background(), []string{"mcp", "show", "rm", "-dir", proj}); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, errb.String())
+	}
+	if !strings.Contains(out.String(), "https://mcp.example.com") || strings.Contains(out.String(), "/sse") {
+		t.Errorf("rm url:\n%s", out.String())
 	}
 }

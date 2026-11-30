@@ -78,7 +78,7 @@ func newNativeRow(l layers.Layer, s layers.Server, winner *layers.Layer, secrets
 	v := nativeServerView{
 		Harness: sanitize(l.Harness), Name: sanitize(s.Name), Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Key: layerKey(l),
 		Status: nativeEffective, Owner: ownerOf(s.Managed), Transport: sanitize(s.Transport),
-		Command: sanitize(s.Command), Args: sanitizeAll(redactNativeArgs(s.Args, secrets)), URL: sanitize(redactNativeURL(s.URL, secrets)),
+		Command: sanitize(nativeCommand(s.Command, secrets)), Args: sanitizeAll(nativeArgs(s.Args, secrets)), URL: sanitize(nativeURL(s.URL, secrets)),
 		Env: redactedMap(s.Env), Headers: redactedMap(s.Headers), Note: sanitize(l.Note),
 	}
 	if l.IgnoredServers != "" {

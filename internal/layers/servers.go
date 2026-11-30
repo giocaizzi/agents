@@ -158,8 +158,21 @@ func scalar(v any) string {
 	return fmt.Sprint(v)
 }
 
+// argText is the text of one args element: strings, numbers and booleans as
+// written, any other element (object, array, null, date) as the redacted mark,
+// so the positions of the other elements never shift.
+func argText(el any) string {
+	switch t := el.(type) {
+	case string:
+		return t
+	case json.Number, bool, int, int64, uint64, float64:
+		return scalar(t)
+	}
+	return apply.RedactedMark
+}
+
 // commandAndArgs reads the command, a string or (opencode) an array whose tail
-// leads the arguments, then the string elements of args.
+// leads the arguments, then the elements of args.
 func commandAndArgs(e *apply.Object) (string, []string) {
 	var command string
 	var args []string
@@ -179,9 +192,7 @@ func commandAndArgs(e *apply.Object) (string, []string) {
 	if a, ok := e.Get("args"); ok {
 		list, _ := a.([]any)
 		for _, el := range list {
-			if str, isStr := el.(string); isStr {
-				args = append(args, str)
-			}
+			args = append(args, argText(el))
 		}
 	}
 	return command, args

@@ -2,211 +2,194 @@ package cli
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/giocaizzi/agents/internal/apply"
 )
 
-// secretWords are the substrings (case-insensitive) of a flag name that mark
-// its value as a credential.
-func secretWords() []string {
-	return []string{"key", "token", "secret", "password", "passwd", "pwd", "auth", "credential", "bearer", "apikey", "api-key", "api_key"}
+// Native rows (servers read from harness files) are redacted by an allowlist:
+// files from a repository are untrusted and the shapes a secret can take in a
+// URL or an arg cannot be enumerated, so only what is known to be harmless
+// prints and everything else is hidden.
+
+// redactedURLMark stands in for a native URL that is not a plain
+// scheme://host[:port]. It is not apply.RedactedMark.
+const redactedURLMark = "«redacted url»"
+
+var (
+	urlLikeRE   = regexp.MustCompile(`(?i)^[a-z][a-z0-9+.-]*:/|^[a-z][a-z0-9+.-]*:[^/]*@`)
+	flagRE      = regexp.MustCompile(`^--?[A-Za-z0-9][A-Za-z0-9-]*$`)
+	safeWordRE  = regexp.MustCompile(`^[A-Za-z0-9._/+-]{1,64}$`)
+	scopedPkgRE = regexp.MustCompile(`^@[a-z0-9][a-z0-9._~-]*/[a-z0-9][a-z0-9._~-]*(@[A-Za-z0-9._^~-]+)?$`)
+	schemeRE    = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9+.-]*$`)
+	hostRE      = regexp.MustCompile(`^[A-Za-z0-9._:\[\]-]+$`)
+)
+
+// safeBooleanFlag reports a flag that takes no value.
+func safeBooleanFlag(f string) bool {
+	switch f {
+	case "-y", "--yes", "-q", "--quiet", "-v", "--verbose", "--stdio", "--debug", "--help", "-h",
+		"--version", "--no-color", "--read-only", "--readonly":
+		return true
+	}
+	return false
 }
 
-// redactNativeURL hides what a URL carries as a credential by its structure:
-// the whole userinfo, every query part and the fragment. A URL that does not
-// parse, or parses as an opaque form, goes through a hand redactor, so no
-// raw string passes through.
-func redactNativeURL(raw string, secrets apply.SecretSet) string {
+// safeValueFlag reports a flag whose value prints when it is a safe word. Any
+// other flag hides the arg that follows it.
+func safeValueFlag(f string) bool {
+	switch f {
+	case "--port", "-p", "--host", "--transport", "--log-level", "--loglevel", "--mode", "--timeout":
+		return true
+	}
+	return false
+}
+
+// nativeURL prints only scheme://host[:port], and only when raw is plainly
+// that shape; anything else (userinfo, opaque or odd forms, lists, a secret in
+// the host) prints as the fixed mark. Path, query and fragment never print.
+func nativeURL(raw string, secrets apply.SecretSet) string {
+	if raw == "" {
+		return ""
+	}
+	if strings.ContainsFunc(raw, unicode.IsSpace) || strings.ContainsAny(raw, `\,@`) ||
+		strings.Count(raw, "://") != 1 {
+		return redactedURLMark
+	}
+	if _, rest, _ := strings.Cut(raw, "://"); strings.HasPrefix(rest, "/") {
+		return redactedURLMark
+	}
 	u, err := url.Parse(raw)
-	if err != nil || u.Scheme == "" || u.Opaque != "" {
-		return secrets.Mask(redactURLByHand(raw))
+	if err != nil || !schemeRE.MatchString(u.Scheme) || u.Opaque != "" || u.User != nil ||
+		u.Host == "" || !hostRE.MatchString(u.Host) {
+		return redactedURLMark
 	}
-	// The whole userinfo is a credential: a token often stands in the user
-	// name position (https://TOKEN@host), not only after a colon.
-	hasUser := u.User != nil
-	rawQuery := u.RawQuery
-	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
-	out := u.String()
-	if hasUser {
-		if i := strings.Index(out, "//"); i >= 0 {
-			out = out[:i+2] + apply.RedactedMark + "@" + out[i+2:]
+	for _, part := range []string{u.Host, u.Hostname(), u.Port()} {
+		if part != "" && (secrets.Known(part) || secrets.Mask(part) != part) {
+			return redactedURLMark
 		}
 	}
-	if rawQuery != "" {
-		out += "?" + redactQuery(rawQuery)
-	}
-	return secrets.Mask(out)
+	return u.Scheme + "://" + u.Host
 }
 
-// redactQuery keeps the keys of a query and hides every value; a part without
-// "=" is hidden whole.
-func redactQuery(q string) string {
-	parts := strings.Split(q, "&")
-	for i, p := range parts {
-		if k, _, ok := strings.Cut(p, "="); ok {
-			parts[i] = k + "=" + apply.RedactedMark
-		} else {
-			parts[i] = apply.RedactedMark
-		}
+// nativeCommand prints a command with its secrets masked; a command that is a
+// URL prints as one.
+func nativeCommand(cmd string, secrets apply.SecretSet) string {
+	if isURLLike(cmd) {
+		return nativeURL(cmd, secrets)
 	}
-	return strings.Join(parts, "&")
+	return secrets.Mask(cmd)
 }
 
-// schemeEnd returns the index just after the scheme separator of raw ("://",
-// or "scheme:" for an opaque form), or 0 when there is none.
-func schemeEnd(raw string) int {
-	if i := strings.Index(raw, "://"); i > 0 {
-		return i + 3
-	}
-	for i := range len(raw) {
-		c := raw[i]
-		switch {
-		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
-		case i > 0 && (c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.'):
-		case c == ':' && i > 0:
-			return i + 1
-		default:
-			return 0
-		}
-	}
-	return 0
+func isURLLike(a string) bool {
+	return strings.Contains(a, "://") || urlLikeRE.MatchString(a)
 }
 
-// redactURLByHand redacts without parsing: everything between the scheme
-// separator and the last "@" of the head, every query part, and the fragment.
-func redactURLByHand(raw string) string {
-	if i := strings.Index(raw, "#"); i >= 0 {
-		raw = raw[:i]
-	}
-	query, hasQuery := "", false
-	if i := strings.Index(raw, "?"); i >= 0 {
-		raw, query, hasQuery = raw[:i], raw[i+1:], true
-	}
-	start := schemeEnd(raw)
-	if at := strings.LastIndex(raw[start:], "@"); at >= 0 {
-		raw = raw[:start] + apply.RedactedMark + raw[start+at:]
-	}
-	if hasQuery {
-		raw += "?" + redactQuery(query)
-	}
-	return raw
+func isTokenRune(r rune) bool {
+	return r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-'
 }
 
-// secretFlagName reports whether arg is a flag whose name suggests a secret,
-// and whether it carries its value (--name=value).
-func secretFlagName(arg string) (inline, ok bool) {
-	if !strings.HasPrefix(arg, "-") {
-		return false, false
-	}
-	name, _, inline := strings.Cut(strings.TrimLeft(arg, "-"), "=")
-	return inline, hasSecretWord(name)
+// mixedRun reports a run that holds both a letter and a digit.
+func mixedRun(run string) bool {
+	return strings.ContainsFunc(run, unicode.IsDigit) && strings.ContainsFunc(run, unicode.IsLetter)
 }
 
-func hasSecretWord(name string) bool {
-	lower := strings.ToLower(name)
-	for _, w := range secretWords() {
-		if strings.Contains(lower, w) {
+// tokenLike reports a word that looks like a credential: a long run of
+// letters, digits, "_" and "-" (split at every other character) that mixes
+// letters and digits, or any run of 32 or more.
+func tokenLike(w string) bool {
+	for _, run := range strings.FieldsFunc(w, func(r rune) bool { return !isTokenRune(r) }) {
+		if len(run) >= 32 || len(run) >= 20 && mixedRun(run) {
 			return true
 		}
 	}
 	return false
 }
 
-func isHeaderFlag(flag string) bool {
-	return flag == "--header" || flag == "-H"
+// safeWord reports a short plain word: a package name, a path, a number.
+func safeWord(w string, secrets apply.SecretSet) bool {
+	switch {
+	case safeWordRE.MatchString(w) && !strings.HasPrefix(w, "-"):
+	case len(w) <= 100 && scopedPkgRE.MatchString(w):
+	default:
+		return false
+	}
+	return !tokenLike(w) && !secrets.Known(w) && secrets.Mask(w) == w
 }
 
-// redactHeader keeps the name of a "Name: value" header and hides the value
-// when the name is a credential; a value without a colon is hidden whole.
-func redactHeader(h string, secrets apply.SecretSet) string {
-	name, _, ok := strings.Cut(h, ":")
-	if !ok {
-		return apply.RedactedMark
-	}
-	switch strings.ToLower(strings.TrimSpace(name)) {
-	case "authorization", "proxy-authorization", "cookie":
-		return name + ": " + apply.RedactedMark
-	}
-	if hasSecretWord(name) {
-		return name + ": " + apply.RedactedMark
-	}
-	return redactArgURLs(h, secrets)
-}
-
-// redactArgURLs redacts a URL inside an arg: the whole token when it starts
-// with a scheme, else from the scheme start (after "--flag=" or in the middle).
-func redactArgURLs(a string, secrets apply.SecretSet) string {
-	i := strings.Index(a, "://")
-	if i < 0 {
-		return secrets.Mask(a)
-	}
-	start := i
-	for start > 0 {
-		c := a[start-1]
-		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '+' || c == '-' || c == '.' {
-			start--
-			continue
-		}
-		break
-	}
-	return secrets.Mask(a[:start]) + redactNativeURL(a[start:], secrets)
-}
-
-// redactNativeArgs masks args with secrets, hides URL credentials, NAME=VALUE
-// assignments with a secret-like name, header values and the value of flags
-// whose name suggests a secret. Another literal secret in a positional
-// argument cannot be detected in general.
-func redactNativeArgs(args []string, secrets apply.SecretSet) []string {
+// nativeArgs prints the args of a native server by allowlist: flag names, the
+// values of known safe flags and short plain words; every other arg, and the
+// arg after any other flag, prints as the redacted mark.
+func nativeArgs(args []string, secrets apply.SecretSet) []string {
+	const (
+		none = iota
+		hide
+		safeValue
+	)
 	out := make([]string, len(args))
-	redactNext, headerNext := false, false
+	pending := none
 	for i, a := range args {
-		switch {
-		case headerNext:
-			out[i], headerNext = redactHeader(a, secrets), false
+		switch pending {
+		case hide:
+			out[i], pending = apply.RedactedMark, none
 			continue
-		case redactNext && !strings.HasPrefix(a, "-"):
-			out[i], redactNext = apply.RedactedMark, false
+		case safeValue:
+			pending = none
+			if safeWord(a, secrets) {
+				out[i] = a
+			} else {
+				out[i] = apply.RedactedMark
+			}
 			continue
 		}
-		redactNext = false
-		out[i] = redactNativeArg(a, secrets, &redactNext, &headerNext)
+		switch {
+		case isURLLike(a):
+			out[i] = nativeURLArg(a, secrets)
+		case flagRE.MatchString(a):
+			switch {
+			case secrets.Mask(a) != a || tokenLike(a):
+				out[i] = apply.RedactedMark
+			case safeBooleanFlag(a):
+				out[i] = a
+			case safeValueFlag(a):
+				out[i], pending = a, safeValue
+			default:
+				out[i], pending = a, hide
+			}
+		case strings.HasPrefix(a, "-"):
+			out[i] = nativeInlineFlag(a, secrets)
+		case safeWord(a, secrets):
+			out[i] = a
+		default:
+			out[i] = apply.RedactedMark
+		}
 	}
 	return out
 }
 
-func redactNativeArg(a string, secrets apply.SecretSet, redactNext, headerNext *bool) string {
-	if strings.HasPrefix(a, "-") {
-		flag, val, inlineVal := strings.Cut(a, "=")
-		if sp := strings.Index(a, " "); sp > 0 && (!inlineVal || sp < len(flag)) {
-			// flag and value in one arg: "--token secret"
-			flag, val = a[:sp], a[sp+1:]
-			switch {
-			case isHeaderFlag(flag):
-				return flag + " " + redactHeader(val, secrets)
-			case hasSecretWord(strings.TrimLeft(flag, "-")):
-				return flag + " " + apply.RedactedMark
-			}
-			return redactArgURLs(a, secrets)
-		}
-		switch {
-		case isHeaderFlag(flag) && inlineVal:
-			return flag + "=" + redactHeader(val, secrets)
-		case isHeaderFlag(flag):
-			*headerNext = true
-			return a
-		}
-		if inline, ok := secretFlagName(a); ok {
-			if inline {
-				return flag + "=" + apply.RedactedMark
-			}
-			*redactNext = true
-			return a
-		}
-		return redactArgURLs(a, secrets)
+// nativeURLArg prints a URL-like arg: the URL, or the value of --flag=URL.
+func nativeURLArg(a string, secrets apply.SecretSet) string {
+	if !strings.HasPrefix(a, "-") {
+		return nativeURL(a, secrets)
 	}
-	if name, _, ok := strings.Cut(a, "="); ok && hasSecretWord(name) {
-		return name + "=" + apply.RedactedMark
+	name, val, ok := strings.Cut(a, "=")
+	if !ok || !flagRE.MatchString(name) || secrets.Mask(name) != name || tokenLike(name) {
+		return apply.RedactedMark
 	}
-	return redactArgURLs(a, secrets)
+	return name + "=" + nativeURL(val, secrets)
+}
+
+// nativeInlineFlag prints --name=value: the value only for a safe flag and a
+// safe word. An arg that is not that shape prints as the redacted mark.
+func nativeInlineFlag(a string, secrets apply.SecretSet) string {
+	name, val, ok := strings.Cut(a, "=")
+	if !ok || !flagRE.MatchString(name) || secrets.Mask(name) != name || tokenLike(name) {
+		return apply.RedactedMark
+	}
+	if safeValueFlag(name) && safeWord(val, secrets) {
+		return a
+	}
+	return name + "=" + apply.RedactedMark
 }
