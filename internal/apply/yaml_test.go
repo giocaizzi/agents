@@ -109,8 +109,7 @@ setupVersion: 3
 // schema); +Inf, NaN or inf under a !!float tag are rejected by other parsers
 // (js-yaml: "cannot resolve a node with !!float explicit tag"). A live .inf
 // equal to a managed +Inf is unchanged, and a live .inf kept in a union array
-// is written back as .inf. Today a managed inf writes "!!float inf" and the
-// YAML decoder yields "+Inf"/"NaN", which do not equal "inf"/"nan".
+// is written back as .inf.
 func TestYAMLSpecialFloats(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -125,9 +124,8 @@ func TestYAMLSpecialFloats(t *testing.T) {
 		{"live kept in union", "x: [.inf, -.inf, .nan]\n", map[string]any{"x": []any{"b"}}, [][]string{{"x"}}, []string{"- .inf", "- -.inf", "- .nan"}, false},
 	}
 	for _, tc := range cases {
-		t.Run("xfail: "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: yamlspan.go has no YAML form for inf and nan")
 			dir := t.TempDir()
 			path := filepath.Join(dir, "c.yaml")
 			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {

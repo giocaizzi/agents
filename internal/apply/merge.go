@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -50,6 +51,11 @@ func merge(t Target, prev fileEntry, had bool, liveText string, exists bool) (pl
 	mo, ok := managed.(*Object)
 	if !ok {
 		return planned{}, fmt.Errorf("managed document must be an object, got %T", t.Managed)
+	}
+	if t.Format == JSON || t.Format == JSONC {
+		if path, n, found := nonFinite(mo, nil); found {
+			return planned{}, fmt.Errorf("%s: a JSON file cannot hold the non-finite number %s at %s", t.Path, n, strings.Join(path, "."))
+		}
 	}
 
 	unions := map[string]bool{}
@@ -436,4 +442,28 @@ func containsEqual(list []any, v any) bool {
 		}
 	}
 	return false
+}
+
+// nonFinite returns the path and literal of the first infinite or NaN number
+// under v (see specialFloat), which JSON cannot encode.
+func nonFinite(v any, path []string) ([]string, json.Number, bool) {
+	switch t := v.(type) {
+	case *Object:
+		for _, k := range t.Keys {
+			if p, n, ok := nonFinite(t.Values[k], appendPath(path, k)); ok {
+				return p, n, true
+			}
+		}
+	case []any:
+		for i, e := range t {
+			if p, n, ok := nonFinite(e, appendPath(path, strconv.Itoa(i))); ok {
+				return p, n, true
+			}
+		}
+	case json.Number:
+		if t == "inf" || t == "-inf" || t == "nan" {
+			return path, t, true
+		}
+	}
+	return nil, "", false
 }

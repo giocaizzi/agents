@@ -42,3 +42,22 @@ func TestTOMLSpecialFloats(t *testing.T) {
 		t.Errorf("second apply = %s, %v; want unchanged", res.Status, res.Err)
 	}
 }
+
+// A JSON file cannot hold inf or nan: apply refuses the target and names the
+// value and its key, with or without a live file.
+func TestJSONRefusesNonFiniteNumbers(t *testing.T) {
+	t.Parallel()
+	for _, live := range []string{"", `{"a": 1}`} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "c.json")
+		if live != "" {
+			if err := os.WriteFile(path, []byte(live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		res := runOne(t, engineIn(dir), Target{Path: path, Format: JSON, Managed: map[string]any{"m": map[string]any{"x": math.Inf(-1)}}})
+		if res.Err == nil || !strings.Contains(res.Err.Error(), "non-finite number -inf at m.x") {
+			t.Errorf("live %q: err = %v", live, res.Err)
+		}
+	}
+}

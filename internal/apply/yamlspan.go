@@ -90,6 +90,10 @@ func yamlNodeToValue(n *yaml.Node) (any, error) {
 	}
 }
 
+// yamlSpecialFloats maps the special floats of the document model (see
+// specialFloat) to their YAML 1.2 core schema spelling.
+var yamlSpecialFloats = map[json.Number]string{"inf": ".inf", "-inf": "-.inf", "nan": ".nan"}
+
 //nolint:nilnil // a nil value is YAML null
 func yamlScalarToValue(n *yaml.Node) (any, error) {
 	switch n.ShortTag() {
@@ -114,6 +118,9 @@ func yamlScalarToValue(n *yaml.Node) (any, error) {
 	case "!!float":
 		var f float64
 		if err := n.Decode(&f); err == nil {
+			if sf, ok := specialFloat(f); ok {
+				return sf, nil
+			}
 			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
 		}
 		return json.Number(n.Value), nil
@@ -188,6 +195,9 @@ func valueToYAMLNode(v any) (*yaml.Node, error) {
 	case bool:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(t)}, nil
 	case json.Number:
+		if v, ok := yamlSpecialFloats[t]; ok {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: v}, nil
+		}
 		tag := "!!float"
 		if _, err := t.Int64(); err == nil {
 			tag = "!!int"
