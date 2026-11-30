@@ -259,9 +259,15 @@ func TestRetireOnlyAcceptedOwners(t *testing.T) {
 	if got := readFileT(t, other); got != "# b\n" {
 		t.Errorf("other owner's file = %q", got)
 	}
-	m := readFileT(t, e.StatePath)
-	if !strings.Contains(m, other) || strings.Contains(m, dropped) {
-		t.Errorf("manifest:\n%s", m)
+	m, err := loadManifest(e.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Files[other]; !ok {
+		t.Errorf("manifest forgot the other owner's file: %v", m.Files)
+	}
+	if _, ok := m.Files[dropped]; ok {
+		t.Errorf("manifest still lists the retired file: %v", m.Files)
 	}
 	// A full run later still retires the other owner's file.
 	if res, err := e.Run(all[:1]); err != nil || len(res) != 2 || res[1].Target.Path != other || res[1].Status != StatusDelete {
