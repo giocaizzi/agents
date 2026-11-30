@@ -118,6 +118,74 @@ func TestInnerPackagesDoNotImportCLI(t *testing.T) {
 	}
 }
 
+// internal/layers reads native harness files for display only. Nothing that
+// renders or applies the agents config may depend on it, so a project's native
+// files can never steer what apply writes (docs/design.md, "Native files are
+// displayed, never read as config").
+func TestLayersIsDisplayOnly(t *testing.T) {
+	t.Parallel()
+	root := moduleRoot(t)
+	layers := modulePath + "/internal/layers"
+	list := exec.CommandContext(t.Context(), "go", "list", "-f", "{{.ImportPath}}", "./...")
+	list.Dir = root
+	out, err := list.Output()
+	if err != nil {
+		t.Fatalf("go list ./...: %v", err)
+	}
+	checked := 0
+	for pkg := range strings.SplitSeq(string(out), "\n") {
+		pkg = strings.TrimSpace(pkg)
+		if pkg == "" || pkg == layers || pkg == modulePath+"/internal/cli" || pkg == modulePath+"/cmd/agents" {
+			continue
+		}
+		checked++
+		deps := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}", pkg)
+		deps.Dir = root
+		depOut, err := deps.Output()
+		if err != nil {
+			t.Fatalf("go list -deps %s: %v", pkg, err)
+		}
+		for dep := range strings.SplitSeq(string(depOut), "\n") {
+			if strings.TrimSpace(dep) == layers {
+				t.Errorf("%s depends on internal/layers; only internal/cli may display native files, so move the display code into internal/cli", pkg)
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no package was checked")
+	}
+}
+
+// internal/layers never writes: a non-test file there may not call a write API.
+func TestLayersNeverWrites(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(moduleRoot(t), "internal", "layers")
+	files, err := filepath.Glob(filepath.Join(dir, "*.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	re := regexp.MustCompile(`\bos\.(WriteFile|Create|OpenFile|Remove|RemoveAll|Rename|Mkdir|MkdirAll|Symlink|Chmod|Chtimes)\b`)
+	checked := 0
+	for _, f := range files {
+		if strings.HasSuffix(f, "_test.go") {
+			continue
+		}
+		data, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		checked++
+		for i, line := range strings.Split(string(data), "\n") {
+			if re.MatchString(line) {
+				t.Errorf("internal/layers is display-only and must not write: %s:%d: %s", filepath.Base(f), i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	if checked == 0 {
+		t.Fatal("no internal/layers file was checked")
+	}
+}
+
 // Pretty output goes through internal/term: no non-test file of internal/cli
 // may hand-build an ANSI escape.
 func TestCLIHasNoHandBuiltEscapes(t *testing.T) {

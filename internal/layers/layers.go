@@ -71,23 +71,6 @@ type Server struct {
 	KeyPath   []string // path of the entry in the file
 }
 
-// Discover lists the layers of the named harnesses as seen from env.Cwd, in
-// the order of harnesses, each harness's layers by ascending Rank. Fixed-path
-// layers are listed whether or not the file exists; walked layers only where
-// a file exists, plus the working directory's candidate when none does. A
-// path that is the same as a user layer of the harness (a project inside the
-// home directory at its root) is listed once, as the user layer.
-func Discover(env Env, harnesses []string) []Layer {
-	_, _ = env, harnesses
-	return nil
-}
-
-// ProjectRoot is the nearest directory at or above cwd that holds a .git
-// entry (directory or file), else cwd.
-func ProjectRoot(cwd string) string {
-	return cwd
-}
-
 // Origin is where one name (a server or a top-level settings key) resolves for
 // one harness: the index of the winning layer and of the lower layers that
 // also define it, highest rank first.
@@ -96,34 +79,4 @@ type Origin struct {
 	Name    string
 	Layer   int   // index into the layers passed in
 	Also    []int // lower-ranked layers that define the same name
-}
-
-// EffectiveServers resolves every server name per harness: the highest-ranked
-// found layer that defines it wins and the others are shadowed (no harness
-// merges server fields across layers). Sorted by harness order, then name.
-func EffectiveServers(ls []Layer) []Origin {
-	_ = ls
-	return nil
-}
-
-// EffectiveKeys resolves every top-level settings key per harness the same
-// way. A key in several layers may be merged by the harness rather than
-// replaced (objects and lists); Also lists those layers either way.
-func EffectiveKeys(ls []Layer) []Origin {
-	_ = ls
-	return nil
-}
-
-// Secrets returns every env, header and OAuth client id value of the servers
-// of ls, for masking args and URLs as the other MCP views do.
-func Secrets(ls []Layer) []string {
-	_ = ls
-	return nil
-}
-
-// DefaultSystemDirs is the managed/system directory of each harness that has
-// one on goos.
-func DefaultSystemDirs(goos string, getenv func(string) string) map[string]string {
-	_, _ = goos, getenv
-	return map[string]string{}
 }
