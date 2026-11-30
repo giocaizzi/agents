@@ -53,6 +53,14 @@ type Layer struct {
 	ManagedKeys []string
 	// Servers are the MCP servers defined in the layer, sorted by name.
 	Servers []Server
+	// IgnoredServers, when set, is why the harness loads none of Servers
+	// (Claude Code's managed-mcp.json takes exclusive control). Such a layer
+	// never wins a server name.
+	IgnoredServers string
+	// IgnoredKeys are the Keys the harness ignores in this file (Codex
+	// ignores provider, notify and telemetry keys in a project config). They
+	// never win a settings key.
+	IgnoredKeys []string
 }
 
 // Server is one MCP server definition as a layer holds it, normalized from
@@ -77,6 +85,6 @@ type Server struct {
 type Origin struct {
 	Harness string
 	Name    string
-	Layer   int   // index into the layers passed in
-	Also    []int // lower-ranked layers that define the same name
+	Layer   int   // index into the layers passed in; -1 when every layer that defines the name is ignored
+	Also    []int // the other layers that define the same name (shadowed or ignored), highest rank first
 }

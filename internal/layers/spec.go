@@ -65,6 +65,11 @@ type Spec struct {
 	// yields one layer for the working directory and, when different, one for
 	// the project root.
 	Servers [][]string
+	// Exclusive marks a file that, when found, makes the harness load no
+	// server from any other layer (Claude Code's managed-mcp.json).
+	Exclusive bool
+	// IgnoreKeys are top-level keys the harness ignores in this file.
+	IgnoreKeys []string
 	// Note is shown with the layer: a condition the harness applies (trust,
 	// an experimental flag) or an unverified precedence.
 	Note string
