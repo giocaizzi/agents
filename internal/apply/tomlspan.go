@@ -22,7 +22,41 @@ type tomlEntry struct {
 	end      int      // byte after the last line's newline
 	valStart int      // key/value: span of the value
 	valEnd   int
-	inline   bool // key/value whose value is an inline table
+	inline   bool         // key/value whose value is an inline table
+	scalars  []tomlScalar // key/value: every string of the value, with its span
+}
+
+// tomlScalar is a string inside a key/value's value: the value itself, an
+// array element or an entry of an inline table.
+type tomlScalar struct {
+	path       []string // full key path; an array element adds its index
+	start, end int      // span of the literal, quotes included
+	value      string   // decoded
+}
+
+// collectTOMLScalars appends the strings under the value node n, at path.
+func collectTOMLScalars(n *unstable.Node, path []string, out *[]tomlScalar) {
+	switch n.Kind { //nolint:exhaustive // numbers, booleans and dates hold no secret text
+	case unstable.String:
+		if n.Raw.Length > 0 {
+			start := int(n.Raw.Offset)
+			*out = append(*out, tomlScalar{path: path, start: start, end: start + int(n.Raw.Length), value: string(n.Data)})
+		}
+	case unstable.Array:
+		i := 0
+		for it := n.Children(); it.Next(); i++ {
+			collectTOMLScalars(it.Node(), appendPath(path, strconv.Itoa(i)), out)
+		}
+	case unstable.InlineTable:
+		for it := n.Children(); it.Next(); {
+			kv := it.Node()
+			p := path
+			for ki := kv.Key(); ki.Next(); {
+				p = appendPath(p, string(ki.Node().Data))
+			}
+			collectTOMLScalars(kv.Value(), p, out)
+		}
+	}
 }
 
 // scanTOML lists the key/values and headers of src in file order.
@@ -87,11 +121,15 @@ func keyValueEntry(src string, n *unstable.Node, keys []string, lastKey unstable
 	if vs > end {
 		return tomlEntry{}, errors.New("scan toml: cannot locate a value")
 	}
+	path := append(slices.Clone(table), keys...)
+	var scalars []tomlScalar
+	collectTOMLScalars(n.Value(), path, &scalars)
 	return tomlEntry{
-		kind: 'k', path: append(slices.Clone(table), keys...), section: section,
+		kind: 'k', path: path, section: section,
 		start: lineStart(src, start), end: lineEnd(src, end) + 1,
 		valStart: vs, valEnd: end,
-		inline: n.Value().Kind == unstable.InlineTable,
+		inline:  n.Value().Kind == unstable.InlineTable,
+		scalars: scalars,
 	}, nil
 }
 
@@ -401,9 +439,10 @@ func inlineTOML(v any) (string, error) {
 	}
 }
 
-// maskTOML replaces the value of every key for which mask returns a marker
-// with it, so a diff of the result shows the structure without the values.
-func maskTOML(src string, mask func(path []string) string) (string, error) {
+// maskTOML masks the values of src through m, so a diff of the result shows
+// the structure without the values. A string keeps its quoting (basic or
+// literal) when it is rewritten.
+func maskTOML(src string, m scalarMasker) (string, error) {
 	entries, err := scanTOML(src)
 	if err != nil {
 		return "", err
@@ -413,9 +452,32 @@ func maskTOML(src string, mask func(path []string) string) (string, error) {
 		if e.kind != 'k' {
 			continue
 		}
-		if mk := mask(e.path); mk != "" {
+		if mk := m.path(e.path); mk != "" {
 			edits = append(edits, edit{e.valStart, e.valEnd, `"` + mk + `"`})
+			continue
+		}
+		for _, sc := range e.scalars {
+			if mk := m.path(sc.path); mk != "" {
+				edits = append(edits, edit{sc.start, sc.end, `"` + mk + `"`})
+				continue
+			}
+			out, whole := m.str(sc.path, sc.value)
+			switch {
+			case whole:
+				edits = append(edits, edit{sc.start, sc.end, `"` + out + `"`})
+			case out != sc.value:
+				edits = append(edits, edit{sc.start, sc.end, tomlLike(src[sc.start:sc.end], out)})
+			}
 		}
 	}
 	return applyEdits(src, edits)
+}
+
+// tomlLike is s as a TOML string written like the literal raw: a single-line
+// literal string stays one when s fits it, anything else is a basic string.
+func tomlLike(raw, s string) string {
+	if strings.HasPrefix(raw, "'") && !strings.HasPrefix(raw, "'''") && !strings.ContainsAny(s, "'\n\r") {
+		return "'" + s + "'"
+	}
+	return tomlString(s)
 }

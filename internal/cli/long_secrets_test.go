@@ -67,23 +67,15 @@ func TestLongLiteralSecretsRedactedEverywhere(t *testing.T) {
 }
 
 // The previous long secret, repeated in args and the URL, stays hidden when
-// the secret rotates or its servers are removed. Codex writes args and url as
-// TOML literal strings ('...'), which the retired-value mask on - lines does
-// not match, and the old value is no longer a configured literal.
+// the secret rotates or its servers are removed, whatever the quoting the
+// native file uses (codex writes args and url as TOML literal strings).
 func TestLongLiteralSecretsRetiredFromArgsRedacted(t *testing.T) {
 	t.Parallel()
-	for _, tc := range []struct{ harness, xfail string }{
-		{"claude", ""},
-		{"opencode", ""},
-		{"codex", "xfail: retired args and url values in TOML literal strings print in clear on - lines"},
-	} {
+	for _, harness := range []string{"claude", "opencode", "codex"} {
 		for _, rotate := range []bool{true, false} {
-			t.Run(fmt.Sprintf("%s/rotate=%t", tc.harness, rotate), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/rotate=%t", harness, rotate), func(t *testing.T) {
 				t.Parallel()
-				if tc.xfail != "" {
-					t.Skip(tc.xfail)
-				}
-				checkRetiredLongSecret(t, tc.harness, rotate)
+				checkRetiredLongSecret(t, harness, rotate)
 			})
 		}
 	}

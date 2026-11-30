@@ -3,6 +3,7 @@ package apply
 import (
 	"io/fs"
 	"slices"
+	"unicode/utf8"
 )
 
 // Format is the on-disk syntax of a Target.
@@ -71,17 +72,12 @@ type Target struct {
 // is kept private (0600).
 func (t Target) holdsSecrets() bool { return len(t.Sensitive) > 0 || len(t.Literal) > 0 }
 
-// MinSubstringSecret is the shortest literal secret, in bytes, that is
-// redacted wherever it occurs in a text. A shorter one is redacted only at its
-// key position, so it cannot alter unrelated words.
-const MinSubstringSecret = 8
-
 // wholeSecrets returns the secrets of t redacted wherever they occur: the
-// expanded ones and the literal ones of at least MinSubstringSecret bytes.
+// expanded ones and the literal ones of at least MinSubstringSecret characters.
 func (t Target) wholeSecrets() []string {
 	out := slices.Clone(t.Sensitive)
 	for _, v := range t.Literal {
-		if len(v) >= MinSubstringSecret {
+		if utf8.RuneCountInString(v) >= MinSubstringSecret {
 			out = append(out, v)
 		}
 	}
@@ -99,12 +95,12 @@ func (t Target) Redact(text string) string {
 	if len(secret) == 0 {
 		return text
 	}
-	out, err := maskText(t.Format, text, func(path []string) string {
+	out, err := maskText(t.Format, text, scalarMasker{path: func(path []string) string {
 		if secret[pathKey(path)] {
 			return redactedMark
 		}
 		return ""
-	})
+	}, str: func(_ []string, v string) (string, bool) { return v, false }})
 	if err != nil {
 		return maskWhole(t.Format, text, t.Literal, redactedMark)
 	}

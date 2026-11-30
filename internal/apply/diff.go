@@ -31,122 +31,112 @@ type hunk struct {
 
 // buildDiff returns the diff of a change to t, safe to print: values of keys
 // agents does not manage show as «unmanaged» and every secret of the target
-// as «redacted». It never falls back to the raw texts.
+// as «redacted». Both texts are masked scalar by scalar (see diffMasker) and
+// then diffed; it never falls back to the raw texts.
 func buildDiff(t Target, managed [][]string, oldText, newText string) string {
-	a, b := oldText, newText
-	retired := retiredValues(t, managed, oldText, newText)
-	if t.Format != Text {
-		maskOld, maskNew := diffMasks(t, managed, oldText, newText, retired)
-		var errA, errB error
-		a, errA = maskText(t.Format, oldText, maskOld)
-		b, errB = maskText(t.Format, newText, maskNew)
-		if errA != nil || errB != nil {
-			return "(diff unavailable: the file could not be scanned)\n"
-		}
-	}
-	secrets := append(t.wholeSecrets(), rotatedSecrets(t, oldText)...)
-	return unifiedDiff(t.Path, a, b, func(kind byte, line string) string {
-		line = redactWith(line, secrets, redactedMark)
-		if kind == '-' {
-			line = maskWhole(t.Format, line, retired, removedMark)
-		}
-		return line
-	})
-}
-
-// diffMasks returns the key-position masks of the old and the new text. The
-// old one also marks, by path, the secrets that retired: their quoting in the
-// file does not matter.
-func diffMasks(t Target, managed [][]string, oldText, newText string, retired []string) (maskOld, maskNew func([]string) string) {
-	isManaged := func(path []string) bool {
-		return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
-	}
-	secret := t.secretPaths(oldText, newText)
-	changed := changedSecretPaths(t, oldText, newText)
-	maskNew = func(path []string) string {
-		switch {
-		case !isManaged(path):
-			return unmanagedMark
-		case changed[pathKey(path)]:
-			return changedMark
-		case secret[pathKey(path)]:
-			return redactedMark
-		}
-		return ""
-	}
-	gone := retiredSecretPaths(t, oldText, retired)
-	maskOld = func(path []string) string {
-		if changed[pathKey(path)] {
-			return redactedMark
-		}
-		if mk := maskNew(path); mk != "" {
-			return mk
-		}
-		if gone[pathKey(path)] {
-			return removedMark
-		}
-		return ""
-	}
-	return maskOld, maskNew
-}
-
-// changedSecretPaths returns the key paths, joined by pathKey, of the secret
-// values held by both texts with a different value: literals and secrets that
-// expand from the environment. The old side of a diff shows them as
-// «redacted» and the new side as «redacted, changed», so a rotation is
-// visible without a value.
-func changedSecretPaths(t Target, oldText, newText string) map[string]bool {
-	out := map[string]bool{}
 	if t.Format == Text {
-		return out
+		// A text body has no scalars to walk: replace the secrets wherever they occur.
+		secrets := t.wholeSecrets()
+		return unifiedDiff(t.Path, oldText, newText, func(_ byte, line string) string { return redact(line, secrets) })
 	}
 	oldDoc, errO := parseLive(t.Format, oldText)
 	newDoc, errN := parseLive(t.Format, newText)
 	if errO != nil || errN != nil {
-		return out
+		return "(diff unavailable: the file could not be scanned)\n"
 	}
-	rotated := rotatedSecrets(t, oldText)
-	walkSecrets(newDoc, nil, func(path []string, v string) {
-		old, ok := getPath(oldDoc, path).(string)
-		if !ok || old == v {
-			return
-		}
-		expands := slices.ContainsFunc(t.Sensitive, func(s string) bool { return s != "" && strings.Contains(v, s) })
-		if expands || slices.Contains(t.Literal, v) || slices.Contains(t.Literal, old) || slices.Contains(rotated, old) {
-			out[pathKey(path)] = true
-		}
-	})
+	d := newDiffMasker(t, managed, oldDoc, newDoc)
+	a, errA := maskText(t.Format, oldText, d.masker(true))
+	b, errB := maskText(t.Format, newText, d.masker(false))
+	if errA != nil || errB != nil {
+		return "(diff unavailable: the file could not be scanned)\n"
+	}
+	return unifiedDiff(t.Path, a, b, nil)
+}
+
+// diffMasker decides, for each scalar of the old and the new document of a
+// diff, what stands in for it. Keys and structure are never touched.
+type diffMasker struct {
+	secretAt       func(path []string, v string) string // substring masking by position
+	isManaged      func(path []string) bool
+	retired, exact map[string]bool
+	oldDoc, newDoc *Object
+}
+
+func newDiffMasker(t Target, managed [][]string, oldDoc, newDoc *Object) *diffMasker {
+	rotated := rotatedSecrets(t, oldDoc)
+	retired := retiredValues(managed, oldDoc, newDoc)
+	pool := slices.Concat(t.Literal, t.Sensitive, secretValues(oldDoc), secretValues(newDoc), rotated)
+	set := newSecretSet(pool, t.Sensitive)
+	return &diffMasker{
+		secretAt: set.maskAt,
+		isManaged: func(path []string) bool {
+			return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
+		},
+		retired: toSet(retired), exact: toSet(rotated),
+		oldDoc: oldDoc, newDoc: newDoc,
+	}
+}
+
+func toSet(values []string) map[string]bool {
+	out := make(map[string]bool, len(values))
+	for _, v := range values {
+		out[v] = true
+	}
 	return out
 }
 
-// retiredSecretPaths returns the key paths, joined by pathKey and with every
-// proper prefix, of the values of oldText at a secret position that are in
-// retired. Masking them by path covers every quoting the file format has.
-func retiredSecretPaths(t Target, oldText string, retired []string) map[string]bool {
-	out := map[string]bool{}
-	doc, err := parseLive(t.Format, oldText)
-	if err != nil {
-		return out
-	}
-	walkSecrets(doc, nil, func(path []string, v string) {
-		if slices.Contains(retired, v) {
-			for n := 1; n <= len(path); n++ {
-				out[pathKey(path[:n])] = true
+// changed reports whether the string at path differs between the documents.
+func (d *diffMasker) changed(path []string) bool {
+	old, okO := getPath(d.oldDoc, path).(string)
+	cur, okN := getPath(d.newDoc, path).(string)
+	return okO && okN && old != cur
+}
+
+// masker returns the masks of the old or the new document. At a secret
+// position the whole value is a mark: «redacted», or «redacted, changed» for
+// the new value of a rotation; the old side shows «removed» for a value that
+// retired. Elsewhere only a retired value and the secrets inside args and URLs
+// are rewritten.
+func (d *diffMasker) masker(old bool) scalarMasker {
+	return scalarMasker{
+		path: func(path []string) string {
+			if !d.isManaged(path) {
+				return unmanagedMark
 			}
-		}
-	})
+			return ""
+		},
+		str: func(path []string, v string) (string, bool) {
+			switch {
+			case SecretPath(path):
+				switch {
+				case d.changed(path) && !old:
+					return changedMark, true
+				case old && !d.changed(path) && d.retired[v]:
+					return removedMark, true
+				}
+				return redactedMark, true
+			case old && d.retired[v]:
+				return removedMark, true
+			case d.exact[v]:
+				return redactedMark, true
+			}
+			return d.secretAt(path, v), false
+		},
+	}
+}
+
+// secretValues returns the strings of doc at a secret position.
+func secretValues(doc *Object) []string {
+	var out []string
+	walkSecrets(doc, nil, func(_ []string, v string) { out = append(out, v) })
 	return out
 }
 
-// rotatedSecrets returns the live values, in oldText, of the managed string
+// rotatedSecrets returns the live values, in live, of the managed string
 // keys whose new value carries a secret: the previous token of a rotated
 // secret is no longer in Sensitive but must not be printed on a - line.
-func rotatedSecrets(t Target, oldText string) []string {
+func rotatedSecrets(t Target, live *Object) []string {
 	if t.Format == Text || len(t.Sensitive) == 0 {
-		return nil
-	}
-	live, err := parseLive(t.Format, oldText)
-	if err != nil {
 		return nil
 	}
 	managed, err := normalize(t.Managed)
@@ -247,21 +237,13 @@ func replacement(form, mark string) string {
 	return `"` + mark + `"`
 }
 
-// retiredValues returns the string leaves that managed paths held in oldText
-// and no longer hold under a managed path in newText (an unmanaged leaf
-// prints as «unmanaged», so it does not keep a value hidden). A key dropped from the config (an
-// MCP server or header removed) leaves its secret out of Sensitive, and the
-// manifest holds no values, so every retired managed string is masked on the
-// - line that held it, whatever its path.
-func retiredValues(t Target, managed [][]string, oldText, newText string) []string {
-	if t.Format == Text {
-		return nil
-	}
-	oldDoc, errO := parseLive(t.Format, oldText)
-	newDoc, errN := parseLive(t.Format, newText)
-	if errO != nil || errN != nil {
-		return nil
-	}
+// retiredValues returns the string leaves that managed paths held in oldDoc
+// and no longer hold under a managed path in newDoc (an unmanaged leaf prints
+// as «unmanaged», so it does not keep a value hidden). A key dropped from the
+// config (an MCP server or header removed) leaves its secret out of
+// Sensitive, and the manifest holds no values, so every retired managed string
+// is masked on the - line that held it, whatever its path.
+func retiredValues(managed [][]string, oldDoc, newDoc *Object) []string {
 	kept := map[string]bool{}
 	for _, p := range managed {
 		for _, s := range stringLeaves(getPath(newDoc, p), nil) {
@@ -298,19 +280,22 @@ func stringLeaves(v any, out []string) []string {
 	return out
 }
 
-// maskText replaces the value of each key for which mask returns a marker.
-func maskText(f Format, text string, mask func([]string) string) (string, error) {
+// maskText masks the scalars of text, in its format, through m.
+func maskText(f Format, text string, m scalarMasker) (string, error) {
 	if strings.TrimSpace(text) == "" {
 		return text, nil
 	}
+	if m.path == nil {
+		m.path = func([]string) string { return "" }
+	}
 	switch f {
 	case TOML:
-		return maskTOML(text, mask)
+		return maskTOML(text, m)
 	case YAML:
-		return maskYAML(text, mask)
+		return maskYAML(text, m)
 	case JSON, JSONC, Text:
 	}
-	return maskJSON(text, mask)
+	return maskJSON(text, m)
 }
 
 // RedactedMark is the text that stands in for a secret value.
@@ -323,10 +308,6 @@ func Redact(text string, secrets []string) string {
 }
 
 func redact(text string, secrets []string) string {
-	return redactWith(text, secrets, redactedMark)
-}
-
-func redactWith(text string, secrets []string, mark string) string {
 	var pairs []string
 	for _, s := range secrets {
 		if s == "" {
@@ -344,18 +325,19 @@ func redactWith(text string, secrets []string, mark string) string {
 			}
 		}
 	}
+	return replaceLongestFirst(text, pairs)
+}
+
+// replaceLongestFirst replaces every occurrence of each of pairs in text with
+// «redacted», a secret that contains another replaced whole.
+func replaceLongestFirst(text string, pairs []string) string {
 	if len(pairs) == 0 {
 		return text
 	}
-	// Longest first, so a secret that contains another is replaced whole.
-	for i := 1; i < len(pairs); i++ {
-		for j := i; j > 0 && len(pairs[j]) > len(pairs[j-1]); j-- {
-			pairs[j], pairs[j-1] = pairs[j-1], pairs[j]
-		}
-	}
+	slices.SortStableFunc(pairs, func(a, b string) int { return len(b) - len(a) })
 	args := make([]string, 0, 2*len(pairs))
 	for _, p := range pairs {
-		args = append(args, p, mark)
+		args = append(args, p, redactedMark)
 	}
 	return strings.NewReplacer(args...).Replace(text)
 }

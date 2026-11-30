@@ -131,7 +131,7 @@ func TestTOMLDiffMasksUnmanaged(t *testing.T) {
 	if strings.Contains(res.Diff, "live-secret") || !strings.Contains(res.Diff, `token = "«unmanaged»"`) {
 		t.Errorf("diff = \n%s", res.Diff)
 	}
-	if !strings.Contains(res.Diff, "-x = 'a'") || !strings.Contains(res.Diff, `+x = "b"`) {
+	if !strings.Contains(res.Diff, `-x = "«removed»"`) || !strings.Contains(res.Diff, `+x = "b"`) {
 		t.Errorf("managed change not shown:\n%s", res.Diff)
 	}
 }

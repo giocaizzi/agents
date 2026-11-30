@@ -11,7 +11,7 @@ import (
 // table under mcpServers, mcp_servers or servers).
 func SecretPath(path []string) bool {
 	for i, key := range path {
-		if key != "mcpServers" && key != "mcp_servers" && key != "servers" {
+		if !isServerTable(key) {
 			continue
 		}
 		// path[i+1] is the server name.
@@ -26,6 +26,12 @@ func SecretPath(path []string) bool {
 		}
 	}
 	return false
+}
+
+// isServerTable reports whether key names a table of MCP servers in a native
+// file: the server name follows it.
+func isServerTable(key string) bool {
+	return key == "mcpServers" || key == "mcp_servers" || key == "servers"
 }
 
 func pathKey(path []string) string { return strings.Join(path, "\x00") }

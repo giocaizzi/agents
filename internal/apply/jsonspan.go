@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -16,7 +17,8 @@ type jnode struct {
 	end      int
 	closeAt  int // objects: offset of the closing brace
 	members  []jmember
-	trailing bool // objects: the last member is followed by a comma
+	items    []jnode // arrays: the elements
+	trailing bool    // objects: the last member is followed by a comma
 }
 
 type jmember struct {
@@ -193,9 +195,11 @@ func (p *jparser) array() (jnode, error) {
 		if needClose {
 			return n, fmt.Errorf("unexpected %q at offset %d", p.src[p.i], p.i)
 		}
-		if _, err := p.value(); err != nil {
+		item, err := p.value()
+		if err != nil {
 			return n, err
 		}
+		n.items = append(n.items, item)
 		p.skip()
 		needClose = true
 		if p.i < len(p.src) && p.src[p.i] == ',' {
@@ -444,26 +448,50 @@ func (p *jsonPatcher) replaceInterior(n *jnode, items []string, child, indent st
 	p.add(from, to, text)
 }
 
-// maskJSON replaces the value of every key for which mask returns a marker
-// with it, so a diff of the result shows the structure without the values.
-func maskJSON(src string, mask func(path []string) string) (string, error) {
+// maskJSON masks the values of src through m, so a diff of the result shows
+// the structure without the values. Array elements have the index as the last
+// path element; keys are never touched.
+func maskJSON(src string, m scalarMasker) (string, error) {
 	root, err := parseJSONSpans(src)
 	if err != nil {
 		return "", fmt.Errorf("scan json: %w", err)
 	}
 	var edits []edit
-	var walk func(n *jnode, path []string)
-	walk = func(n *jnode, path []string) {
-		for i := range n.members {
-			m := &n.members[i]
-			p := append(append([]string(nil), path...), m.key)
-			if m.val.kind == '{' {
-				walk(&m.val, p)
-			} else if mk := mask(p); mk != "" {
-				edits = append(edits, edit{m.val.start, m.val.end, `"` + mk + `"`})
+	var node func(v *jnode, path []string)
+	node = func(v *jnode, path []string) {
+		if v.kind == '{' {
+			for i := range v.members {
+				mem := &v.members[i]
+				node(&mem.val, appendPath(path, mem.key))
+			}
+			return
+		}
+		if mk := m.path(path); mk != "" {
+			edits = append(edits, edit{v.start, v.end, `"` + mk + `"`})
+			return
+		}
+		switch {
+		case v.kind == '[':
+			for i := range v.items {
+				node(&v.items[i], appendPath(path, strconv.Itoa(i)))
+			}
+		case src[v.start] == '"':
+			var s string
+			if json.Unmarshal([]byte(src[v.start:v.end]), &s) != nil {
+				return
+			}
+			if out, whole := m.str(path, s); whole {
+				edits = append(edits, edit{v.start, v.end, `"` + out + `"`})
+			} else if out != s {
+				edits = append(edits, edit{v.start, v.end, `"` + jsonInner(out, false) + `"`})
 			}
 		}
 	}
-	walk(root, nil)
+	node(root, nil)
 	return applyEdits(src, edits)
+}
+
+// appendPath returns path followed by key, in a new slice.
+func appendPath(path []string, key string) []string {
+	return append(append(make([]string, 0, len(path)+1), path...), key)
 }
