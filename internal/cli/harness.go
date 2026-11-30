@@ -18,7 +18,7 @@ import (
 func (d Deps) installInputs(r *config.Resolved) harnesscli.Inputs {
 	return harnesscli.Inputs{
 		Selected: r.Harnesses, Detected: r.HarnessesDetected,
-		FromFlag: narrowedByFlag(r),
+		Narrowed: narrowedRun(r),
 		Enabled:  r.Config.Install.InstallsMissing(), Prune: r.Config.Install.Prune,
 		Methods: r.Config.Install.Method.ByHarness(), GOOS: d.GOOS, Home: d.home(), Getenv: d.Getenv,
 	}

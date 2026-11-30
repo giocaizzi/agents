@@ -75,7 +75,7 @@ The profile is chosen by `-profile`, else `AGENTS_PROFILE`, else the `profile` k
 
 Harnesses: when `harnesses` is unset in every layer, agents selects those whose home exists (`~/.claude`, `~/.copilot`, the VS Code user directory, `~/.codex`, `~/.config/opencode`, `~/.pi`, `~/.omp`, `~/.gemini/antigravity-cli`). `config show -origin` reports `auto-detect`. Valid names: `claude`, `copilot`, `vscode`, `codex`, `opencode`, `pi`, `omp`, `antigravity`.
 
-`harnesses = []` (YAML: `harnesses: []`) explicitly selects nothing: no harness files are produced and no CLIs are installed. With pruning enabled it removes every CLI recorded as agents-installed, and only those. Previously managed files still follow the apply manifest's retirement rules. To auto-detect, omit the key entirely. Empty `AGENTS_HARNESSES` and `-harnesses ""` do not override the selection.
+`harnesses = []` (YAML: `harnesses: []`) explicitly selects nothing: no harness files are produced and no CLIs are installed. With pruning enabled it removes every CLI recorded as agents-installed, and only those. Previously managed files still follow the apply manifest's retirement rules. To auto-detect, omit the key entirely. Empty `AGENTS_HARNESSES` and `-harnesses ""` do not override the selection. A selection from `AGENTS_HARNESSES` or `-harnesses` narrows the run: it never retires the files of harnesses it leaves out and refuses pruning; only the config file and its OS and profile overlays select persistently.
 
 ## Variables, paths and secrets
 
@@ -106,7 +106,7 @@ Which keys each harness writes, and which it has no setting for, is in the [feat
 | Key | Type | Meaning |
 |---|---|---|
 | `enabled` | bool | Default `true`: `apply` installs missing CLIs for explicitly selected harnesses. `false` disables automatic installation, not explicit `harness install` |
-| `prune` | bool | Default `false`: remove agents-installed CLIs no longer selected. `apply -prune` enables this for one run |
+| `prune` | bool | Default `false`: remove agents-installed CLIs the config no longer selects. `apply -prune` enables this for one run |
 | `method.<harness>` | string | Per-harness method override: `native`, `npm`, `bun`, `brew`, `winget` or `none`. Unset uses the OS default; `none` disables installation for that harness |
 
 Only methods offered for that harness on the running OS are valid; `agents check` reports unsupported combinations as errors. VS Code is detect-only and allows only `none`. Defaults, supported methods, prerequisites and removal paths are in [install.md](install.md). For example:
@@ -125,7 +125,7 @@ codex = "npm"
 
 An absent `harnesses` key auto-detects homes but never triggers CLI installation. An explicit list from the config, an OS/profile overlay, `AGENTS_HARNESSES` or `-harnesses` can trigger installation. A CLI already found on `PATH` or at a known native install path is left alone and is not adopted into install state.
 
-Pruning requires an explicit `harnesses` list and is refused when `-harnesses` narrows a run. Use a persistent selection or `AGENTS_HARNESSES` instead. `install.enabled = false` does not disable pruning. CLI removal uses only `<state>/install.json`; it does not remove harness settings or instruction files. See [Install-state-only removal](design.md#install-state-only-removal).
+Pruning requires an explicit `harnesses` list and is refused when `-harnesses` or `AGENTS_HARNESSES` narrows a run. Select persistently in the config file or an OS/profile overlay instead. `install.enabled = false` does not disable pruning. CLI removal uses only `<state>/install.json`; it does not remove harness settings or instruction files. See [Install-state-only removal](design.md#install-state-only-removal).
 
 ## `[autonomy]`
 

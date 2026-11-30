@@ -23,7 +23,7 @@ const (
 type Inputs struct {
 	Selected []config.Harness // the harnesses the run covers
 	Detected bool             // Selected came from auto-detection
-	FromFlag bool             // Selected came from -harnesses
+	Narrowed bool             // Selected came from -harnesses or AGENTS_HARNESSES
 	Enabled  bool             // install.enabled
 	Prune    bool             // install.prune or apply -prune
 	Methods  map[config.Harness]string
@@ -110,8 +110,8 @@ func PlanApply(in Inputs, probes []Status, st *State) ([]Action, []finding.Findi
 	switch {
 	case in.Detected:
 		return actions, append(out, finding.New("prune", "prune needs an explicit harnesses list"))
-	case in.FromFlag:
-		return actions, append(out, finding.New("prune", "prune is refused when -harnesses narrows the run"))
+	case in.Narrowed:
+		return actions, append(out, finding.New("prune", "prune is refused when -harnesses or AGENTS_HARNESSES narrows the run"))
 	}
 	for _, h := range st.Recorded() {
 		if slices.Contains(in.Selected, h) {

@@ -396,11 +396,48 @@ func TestApply_ReviewRound3XFail(t *testing.T) {
 	})
 }
 
-// TestApply_NarrowedRunLeavesOtherHarnesses: -harnesses filters one run; it
-// neither deletes nor forgets the files of the harnesses it leaves out, and
-// still retires what the harnesses it covers stopped producing.
+// TestApply_NarrowedRunLeavesOtherHarnesses: -harnesses and AGENTS_HARNESSES
+// filter a run; it neither deletes nor forgets the files of the harnesses it
+// leaves out, still retires what the harnesses it covers stopped producing,
+// and refuses pruning.
 func TestApply_NarrowedRunLeavesOtherHarnesses(t *testing.T) {
 	t.Parallel()
+	for name, narrow := range map[string]func(e *stdEnv, args []string) (run func() int){
+		"flag": func(e *stdEnv, args []string) func() int {
+			return func() int { return e.run(append(args, "-harnesses", "claude")...) }
+		},
+		"env": func(e *stdEnv, args []string) func() int {
+			return func() int {
+				getenv := e.deps.Getenv
+				defer func() { e.deps.Getenv = getenv }()
+				e.deps.Getenv = func(k string) string {
+					if k == "AGENTS_HARNESSES" {
+						return "claude"
+					}
+					return getenv(k)
+				}
+				return e.run(args...)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testNarrowedRun(t, func(e *stdEnv, args ...string) int { return narrow(e, args)() })
+		})
+	}
+}
+
+// testNarrowedRun drives TestApply_NarrowedRunLeavesOtherHarnesses; run
+// runs a command narrowed to claude.
+func testNarrowedRun(t *testing.T, run func(e *stdEnv, args ...string) int) {
+	t.Helper()
+	narrowed := func(e *stdEnv, args ...string) string {
+		t.Helper()
+		if code := run(e, args...); code != 0 {
+			t.Fatalf("narrowed %v exit = %d, out = %s, err = %s", args, code, e.out, e.errOut)
+		}
+		return e.out.String()
+	}
 	e := newStdEnv(t, "")
 	if err := os.MkdirAll(filepath.Join(e.home, "instructions"), 0o700); err != nil {
 		t.Fatal(err)
@@ -424,8 +461,8 @@ dir = "` + filepath.ToSlash(filepath.Join(e.home, "instructions")) + `"
 	}
 	mustRunOK(t, e, "apply", "-file", p)
 	for _, args := range [][]string{{"apply", "-n"}, {"apply"}, {"check"}} {
-		if out := mustRunOK(t, e, append(args, "-file", p, "-harnesses", "claude")...); strings.Contains(out, ".codex") {
-			t.Errorf("%v -harnesses claude touches codex:\n%s", args, out)
+		if out := narrowed(e, append(args, "-file", p)...); strings.Contains(out, ".codex") {
+			t.Errorf("narrowed %v touches codex:\n%s", args, out)
 		}
 	}
 	for _, f := range codex {
@@ -433,10 +470,13 @@ dir = "` + filepath.ToSlash(filepath.Join(e.home, "instructions")) + `"
 			t.Errorf("narrowed apply removed %s: %v", f, err)
 		}
 	}
+	if code := run(e, "apply", "-n", "-prune", "-file", p); code != 1 || !strings.Contains(e.out.String()+e.errOut.String(), "prune is refused") {
+		t.Errorf("narrowed prune exit = %d, out = %s, err = %s", code, e.out, e.errOut)
+	}
 	// Dropping claude's instructions: a narrowed run deletes CLAUDE.md.
 	e.writeConfig(t, head+codexCfg)
 	claudeMD := filepath.Join(e.home, ".claude", "CLAUDE.md")
-	if out := mustRunOK(t, e, "apply", "-file", p, "-harnesses", "claude"); !strings.Contains(out, "deleted   "+claudeMD) || strings.Contains(out, ".codex") {
+	if out := narrowed(e, "apply", "-file", p); !strings.Contains(out, "deleted   "+claudeMD) || strings.Contains(out, ".codex") {
 		t.Errorf("narrowed apply after dropping claude instructions:\n%s", out)
 	}
 	// The manifest still owns the codex files: dropping codex from the

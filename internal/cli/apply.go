@@ -17,7 +17,7 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	fs := d.newFlags(commandApply)
 	cf := addConfigFlags(fs)
 	dry := fs.Bool("n", false, "dry run: print the diff and write nothing")
-	prune := fs.Bool(commandPrune, false, "remove agents-installed CLIs no longer selected")
+	prune := fs.Bool(commandPrune, false, "remove agents-installed CLIs the config file no longer selects (refused with -harnesses or AGENTS_HARNESSES)")
 	asJSON := fs.Bool("json", false, "print the result as JSON")
 	if err := parseInterspersed(fs, args); err != nil {
 		return d.parseFailure(fs, err)
@@ -67,18 +67,23 @@ func (d Deps) runApply(ctx context.Context, args []string) int {
 	return max(code, d.emitApply(view, *asJSON))
 }
 
-// narrowedByFlag reports a run whose harnesses come from -harnesses: a
-// one-run filter, not a new selection.
-func narrowedByFlag(r *config.Resolved) bool {
-	return r.Origin["harnesses"] == "flag -harnesses"
+// narrowedRun reports a run whose harnesses come from -harnesses or
+// AGENTS_HARNESSES: a filter on the run, not a new selection. Only the config
+// file and its OS and profile overlays select persistently.
+func narrowedRun(r *config.Resolved) bool {
+	switch r.Origin["harnesses"] {
+	case "flag -harnesses", "env AGENTS_HARNESSES":
+		return true
+	}
+	return false
 }
 
-// fileEngine is the apply engine for the native files of r. A run narrowed
-// by -harnesses retires only the files of the harnesses it covers and leaves
+// fileEngine is the apply engine for the native files of r. A narrowed run
+// (-harnesses or AGENTS_HARNESSES) retires only the files of the harnesses it covers and leaves
 // the others' files and manifest entries alone.
 func fileEngine(r *config.Resolved, dry bool) apply.Engine {
 	e := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: dry}
-	if narrowedByFlag(r) {
+	if narrowedRun(r) {
 		selected := r.Harnesses
 		e.Retire = func(owner string) bool { return slices.Contains(selected, config.Harness(owner)) }
 	}

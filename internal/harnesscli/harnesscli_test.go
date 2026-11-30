@@ -292,23 +292,24 @@ func checkCodexRemoval(t *testing.T, f *fakeEx, env Env) {
 	}
 }
 
-// 7, 8: prune needs an explicit list that the flag did not narrow.
+// 7, 8: prune needs an explicit list that neither the flag nor the
+// environment narrowed.
 func TestPruneRefusals(t *testing.T) {
 	t.Parallel()
 	env := testEnv(Linux)
 	for name, tc := range map[string]struct {
-		detected, fromFlag bool
+		detected, narrowed bool
 		msg                string
 	}{
 		"detected": {detected: true, msg: "prune needs an explicit harnesses list"},
-		"flag":     {fromFlag: true, msg: "prune is refused when -harnesses narrows the run"},
+		"narrowed": {narrowed: true, msg: "prune is refused when -harnesses or AGENTS_HARNESSES narrows the run"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			f, st := newFake(t), newState(t)
 			recordNative(t, f, st, env, config.Claude)
 			in := testInputs(Linux, config.Copilot)
-			in.Prune, in.Detected, in.FromFlag = true, tc.detected, tc.fromFlag
+			in.Prune, in.Detected, in.Narrowed = true, tc.detected, tc.narrowed
 			actions, fnd := plan(t, f, in, st)
 			if len(Phase(actions, true)) != 0 {
 				t.Errorf("removal planned: %v", actions)
