@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,6 +16,42 @@ func TestRedactNeverRewritesKeys(t *testing.T) {
 	got := Target{Format: JSON, Literal: []string{"mcpServers", "tok7chr"}}.Redact(text)
 	if strings.Contains(got, "tok7chr") || !strings.Contains(got, `"mcpServers":{"s"`) || !strings.Contains(got, `"command":"run"`) {
 		t.Errorf("Redact = %s", got)
+	}
+}
+
+// Ordinary words that are also secret values stay visible as a command, a
+// server name, a key and a path, and are masked inside args and a URL. A value
+// of 7 characters (more bytes) is not substring-masked.
+func TestSubstringMaskOnlyInArgsAndURL(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "production", "c.json")
+	managed := map[string]any{"mcpServers": map[string]any{
+		"production": map[string]any{
+			"command": "localhost",
+			"args":    []any{"--host", "localhost", "--note", "€€€€€€€x"},
+			"env":     map[string]any{"production": "production", "localhost": "localhost", "EURO": "€€€€€€€"},
+		},
+		"remote": map[string]any{"url": "https://localhost/mcp?env=production", "headers": map[string]any{"H": "localhost"}},
+	}}
+	e := engineIn(dir)
+	e.DryRun = true
+	res := runOne(t, e, Target{Path: path, Format: JSON, Managed: managed, Literal: []string{"production", "localhost", "€€€€€€€"}})
+	if res.Err != nil {
+		t.Fatal(res.Err)
+	}
+	for _, want := range []string{
+		`"production": {`, `"command": "localhost"`, "/production/c.json",
+		`"production": "«redacted»"`, `"localhost": "«redacted»"`, `"EURO": "«redacted»"`,
+		`"--host"`, `"«redacted»",`, `"€€€€€€€x"`, `"url": "https://«redacted»/mcp?env=«redacted»"`,
+	} {
+		if !strings.Contains(res.Diff, want) {
+			t.Errorf("diff lacks %s:\n%s", want, res.Diff)
+		}
+	}
+	body := Target{Format: JSON, Managed: managed, Literal: []string{"production", "localhost"}}.Redact(`{"mcpServers":{"production":{"command":"localhost","args":["localhost"],"env":{"production":"production"}}}}`)
+	if want := `{"mcpServers":{"production":{"command":"localhost","args":["«redacted»"],"env":{"production":"«redacted»"}}}}`; body != want {
+		t.Errorf("Redact = %s, want %s", body, want)
 	}
 }
 
