@@ -1,8 +1,12 @@
 package harness
 
 import (
+	"encoding/json"
+	"fmt"
 	"reflect"
 	"slices"
+	"strconv"
+	"strings"
 
 	"github.com/giocaizzi/agents/internal/apply"
 )
@@ -24,18 +28,58 @@ func secretsIn(secrets []string, managed any) []string {
 	return out
 }
 
-// walkSecretLeaves calls visit with every string of node at a secret
-// position.
+// walkSecretLeaves calls visit with the text of every string (not a
+// reference) and number of node at or under a secret position (an array or
+// table there is part of the secret).
 func walkSecretLeaves(node any, path []string, visit func(string)) {
-	if v, ok := node.(string); ok {
-		if apply.SecretPath(path) {
+	walkLeaves(node, path, false, visit)
+}
+
+func walkLeaves(node any, path []string, under bool, visit func(string)) {
+	under = under || apply.SecretPath(path)
+	switch v := node.(type) {
+	case nil, bool:
+		return
+	case string:
+		if under && !isReference(v) {
 			visit(v)
 		}
 		return
+	case []any:
+		for i, e := range v {
+			walkLeaves(e, append(slices.Clone(path), strconv.Itoa(i)), under, visit)
+		}
+		return
 	}
-	for key, child := range entries(node) {
-		walkSecretLeaves(child, append(slices.Clone(path), key), visit)
+	if children := entries(node); children != nil {
+		for key, child := range children {
+			walkLeaves(child, append(slices.Clone(path), key), under, visit)
+		}
+		return
 	}
+	if under && isNumber(node) {
+		visit(fmt.Sprint(node))
+	}
+}
+
+// isReference reports whether v holds an environment reference (${VAR} or
+// opencode's {env:VAR}) that the harness resolves itself: no secret.
+func isReference(v string) bool {
+	return strings.Contains(v, "${") || strings.Contains(v, "{env:")
+}
+
+// isNumber reports whether v is a Go or JSON number.
+func isNumber(v any) bool {
+	if _, ok := v.(json.Number); ok {
+		return true
+	}
+	switch reflect.ValueOf(v).Kind() { //nolint:exhaustive // every other kind is no number
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
+		reflect.Float32, reflect.Float64:
+		return true
+	}
+	return false
 }
 
 // entries returns the children of a map-like managed node: an ordered

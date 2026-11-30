@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +102,56 @@ setupVersion: 3
 	}
 	if !strings.Contains(got, "speech: local/phonon-31m") || !strings.Contains(got, "defaultThinkingLevel: medium") {
 		t.Errorf("unmanaged or updated keys missing:\n%s", got)
+	}
+}
+
+// YAML writes the special floats as .inf, -.inf and .nan (the YAML 1.2 core
+// schema); +Inf, NaN or inf under a !!float tag are rejected by other parsers
+// (js-yaml: "cannot resolve a node with !!float explicit tag"). A live .inf
+// equal to a managed +Inf is unchanged, and a live .inf kept in a union array
+// is written back as .inf.
+func TestYAMLSpecialFloats(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name, live string
+		managed    map[string]any
+		union      [][]string
+		want       []string
+		unchanged  bool
+	}{
+		{"managed", "a: 1\n", map[string]any{"p": math.Inf(1), "n": math.Inf(-1), "q": math.NaN()}, nil, []string{"p: .inf", "n: -.inf", "q: .nan"}, false},
+		{"live equals managed", "x: .inf\n", map[string]any{"x": math.Inf(1)}, nil, []string{"x: .inf\n"}, true},
+		{"live kept in union", "x: [.inf, -.inf, .nan]\n", map[string]any{"x": []any{"b"}}, [][]string{{"x"}}, []string{"- .inf", "- -.inf", "- .nan"}, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			path := filepath.Join(dir, "c.yaml")
+			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			res := runOne(t, engineIn(dir), Target{Path: path, Format: YAML, Managed: tc.managed, Union: tc.union})
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			if tc.unchanged && res.Status != StatusUnchanged {
+				t.Errorf("status = %s, want unchanged", res.Status)
+			}
+			checkYAMLFloats(t, readFileT(t, path), tc.want)
+		})
+	}
+}
+
+// checkYAMLFloats fails unless got holds every want and no explicit !!float tag.
+func checkYAMLFloats(t *testing.T, got string, want []string) {
+	t.Helper()
+	for _, w := range want {
+		if !strings.Contains(got, w) {
+			t.Errorf("missing %q in:\n%s", w, got)
+		}
+	}
+	if strings.Contains(got, "!!float") {
+		t.Errorf("explicit !!float tag in:\n%s", got)
 	}
 }

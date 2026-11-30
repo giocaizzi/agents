@@ -3,14 +3,15 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
 
-// An expanded ${VAR} value shorter than MinSubstringSecret prints in clear
-// outside the env and headers positions: in args, inside a URL and in
+// An expanded ${VAR} value shorter than MinSubstringSecret prints redacted
+// outside the env and headers positions too: in args, inside a URL and in
 // harness settings, for every harness, in apply -n and render -full (text
-// and -json). docs/config.md promises every expanded secret prints redacted.
+// and -json), as docs/config.md promises.
 func TestShortExpandedSecretsRedacted(t *testing.T) {
 	t.Parallel()
 	const short = "Qz7k9"
@@ -38,9 +39,8 @@ func TestShortExpandedSecretsRedacted(t *testing.T) {
 }
 
 // The first apply over opencode's legacy layout (servers straight under mcp)
-// deletes those entries; their old env, headers and args values print in
-// clear on the - lines, whatever their length, because neither the secret
-// positions nor the args/URL rule know the mcp.<name> table.
+// deletes those entries; their old env, headers and args values print
+// redacted on the - lines, whatever their length.
 func TestOpenCodeLegacyLayoutSecretsRedacted(t *testing.T) {
 	t.Parallel()
 	t.Run("legacy mcp.<name> entries", func(t *testing.T) {
@@ -73,9 +73,8 @@ func TestOpenCodeLegacyLayoutSecretsRedacted(t *testing.T) {
 }
 
 // A literal written at an MCP secret position through harness.<h>.settings
-// is masked in apply -n (the diff masks by position), but render -full prints
-// it in clear when the target carries no secret from mcp.servers: Redact
-// returns the body untouched when Literal and Sensitive are empty.
+// is masked by position in apply -n and in render -full, even when the target
+// carries no secret from mcp.servers.
 func TestRenderPassthroughSecretPositionRedacted(t *testing.T) {
 	t.Parallel()
 	const tok = "passthru-S3CRET"
@@ -85,9 +84,8 @@ func TestRenderPassthroughSecretPositionRedacted(t *testing.T) {
 		"pi":       "[harness.pi.settings.mcpServers.x]\ncommand = \"c\"\n[harness.pi.settings.mcpServers.x.env]\nPIN = \"" + tok + "\"\n",
 	}
 	for h, extra := range cases {
-		t.Run("xfail: "+h, func(t *testing.T) {
+		t.Run(h, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: Target.Redact skips the position mask when the target holds no known secret")
 			e := newStdEnv(t, "")
 			p := e.writeConfig(t, "schema_version = 1\nharnesses = [\""+h+"\"]\n"+extra)
 			for _, args := range [][]string{{"apply", "-n"}, {"render", "-full"}, {"render", "-full", "-json"}} {
@@ -97,5 +95,38 @@ func TestRenderPassthroughSecretPositionRedacted(t *testing.T) {
 				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), tok)
 			}
 		})
+	}
+}
+
+// A literal at an MCP secret position that comes through harness.<h>.settings
+// is a secret of the target: apply tightens a wider live file to 0600.
+func TestPassthroughSecretPositionTightensMode(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes are not enforced on Windows")
+	}
+	e := newStdEnv(t, "")
+	dir := filepath.Join(e.home, ".codex")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(live, []byte("model = \"m\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(live, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"codex\"]\n"+
+		"[harness.codex.settings.mcp_servers.x]\ncommand = \"c\"\n[harness.codex.settings.mcp_servers.x.env]\nPIN = \"passthru-S3CRET\"\n")
+	if code := e.run("apply", "-file", p); code != 0 {
+		t.Fatalf("apply exit = %d, stderr = %s", code, e.errOut)
+	}
+	info, err := os.Stat(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("config.toml holds a secret through settings but its mode is %o, want 600", got)
 	}
 }

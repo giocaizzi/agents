@@ -89,18 +89,19 @@ func toSet(values []string) map[string]bool {
 	return out
 }
 
-// changed reports whether the string at path differs between the documents.
+// changed reports whether the value at path, a secret position, differs
+// between the documents, whatever its type: a rotation from a number to a
+// string is a change.
 func (d *diffMasker) changed(path []string) bool {
-	old, okO := getPath(d.oldDoc, path).(string)
-	cur, okN := getPath(d.newDoc, path).(string)
-	return okO && okN && old != cur
+	old, cur := getPath(d.oldDoc, path), getPath(d.newDoc, path)
+	return old != nil && cur != nil && !equal(old, cur)
 }
 
 // masker returns the masks of the old or the new document. At a secret
-// position the whole value is a mark: «redacted», or «redacted, changed» for
-// the new value of a rotation; the old side shows «removed» for a value that
-// retired. Elsewhere only a retired value and the secrets inside args and URLs
-// are rewritten.
+// position the whole value, and every scalar inside an array or inline table
+// there, is a mark: «redacted», or «redacted, changed» for the new value of a
+// rotation; the old side shows «removed» for a value that retired. Elsewhere
+// only a retired value and the secrets inside args and URLs are rewritten.
 func (d *diffMasker) masker(old bool) scalarMasker {
 	return scalarMasker{
 		path: func(path []string) string {
@@ -110,24 +111,28 @@ func (d *diffMasker) masker(old bool) scalarMasker {
 			return ""
 		},
 		scalar: func(path []string, raw string) string {
+			pos, secret := secretPos(path)
 			switch {
-			case old && (d.retired[raw] || SecretPath(path) && d.migrated(path)):
+			case old && (d.retired[raw] || secret && d.migrated(pos)):
 				return removedMark
-			case SecretPath(path) || d.exact[raw] || d.set.Known(raw):
+			case secret && !old && d.changed(pos):
+				return changedMark
+			case secret || d.exact[raw] || d.set.Known(raw):
 				return redactedMark
 			}
 			return ""
 		},
 		comment: d.set.Mask,
 		str: func(path []string, v string) (string, bool) {
+			pos, secret := secretPos(path)
 			switch {
-			case SecretPath(path):
+			case secret:
 				switch {
-				case old && d.migrated(path):
+				case old && d.migrated(pos):
 					return removedMark, true
-				case d.changed(path) && !old:
+				case d.changed(pos) && !old:
 					return changedMark, true
-				case old && !d.changed(path) && d.retired[v]:
+				case old && !d.changed(pos) && d.retired[v]:
 					return removedMark, true
 				}
 				return redactedMark, true
@@ -148,7 +153,8 @@ func (d *diffMasker) migrated(path []string) bool {
 		slices.ContainsFunc(d.legacy, func(l []string) bool { return hasPrefixPath(path, l) })
 }
 
-// secretValues returns the strings of doc at a secret position.
+// secretValues returns the strings and numbers of doc at or under a secret
+// position, as text.
 func secretValues(doc *Object) []string {
 	var out []string
 	walkSecrets(doc, nil, func(_ []string, v string) { out = append(out, v) })

@@ -13,8 +13,9 @@ import (
 )
 
 const (
-	tagNull = "!!null"
-	tagStr  = "!!str"
+	tagNull  = "!!null"
+	tagStr   = "!!str"
+	tagFloat = "!!float"
 )
 
 // parseYAML parses a YAML mapping document into the canonical *Object model,
@@ -90,6 +91,20 @@ func yamlNodeToValue(n *yaml.Node) (any, error) {
 	}
 }
 
+// yamlSpecialFloat returns the YAML 1.2 core schema spelling of a special
+// float of the document model (see specialFloat).
+func yamlSpecialFloat(n json.Number) (string, bool) {
+	switch n {
+	case numInf:
+		return ".inf", true
+	case numNegInf:
+		return "-.inf", true
+	case numNaN:
+		return ".nan", true
+	}
+	return "", false
+}
+
 //nolint:nilnil // a nil value is YAML null
 func yamlScalarToValue(n *yaml.Node) (any, error) {
 	switch n.ShortTag() {
@@ -111,9 +126,12 @@ func yamlScalarToValue(n *yaml.Node) (any, error) {
 			return json.Number(strconv.FormatUint(u, 10)), nil
 		}
 		return json.Number(n.Value), nil
-	case "!!float":
+	case tagFloat:
 		var f float64
 		if err := n.Decode(&f); err == nil {
+			if sf, ok := specialFloat(f); ok {
+				return sf, nil
+			}
 			return json.Number(strconv.FormatFloat(f, 'g', -1, 64)), nil
 		}
 		return json.Number(n.Value), nil
@@ -188,7 +206,10 @@ func valueToYAMLNode(v any) (*yaml.Node, error) {
 	case bool:
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(t)}, nil
 	case json.Number:
-		tag := "!!float"
+		if v, ok := yamlSpecialFloat(t); ok {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: tagFloat, Value: v}, nil
+		}
+		tag := tagFloat
 		if _, err := t.Int64(); err == nil {
 			tag = "!!int"
 		}

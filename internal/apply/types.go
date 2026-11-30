@@ -86,14 +86,12 @@ func (t Target) wholeSecrets() []string {
 }
 
 // Redact replaces the secrets of t in text, the managed content of t in its
-// format, with «redacted»: the value at a secret position, and the long
+// format, with «redacted»: the value at a secret position, whether or not t
+// knows it as a secret (it may come through harness settings), and the long
 // secrets inside args items and URLs. Nothing else is rewritten.
 func (t Target) Redact(text string) string {
 	if t.Format == Text {
 		return redact(text, t.wholeSecrets())
-	}
-	if !t.holdsSecrets() {
-		return text
 	}
 	doc, err := parseLive(t.Format, text)
 	if err != nil {
@@ -102,14 +100,14 @@ func (t Target) Redact(text string) string {
 	set := newSecretSet(slices.Concat(t.Literal, t.Sensitive, secretValues(doc)), t.Sensitive)
 	out, err := maskText(t.Format, text, scalarMasker{
 		scalar: func(path []string, raw string) string {
-			if SecretPath(path) || set.Known(raw) {
+			if _, ok := secretPos(path); ok || set.Known(raw) {
 				return redactedMark
 			}
 			return ""
 		},
 		comment: set.Mask,
 		str: func(path []string, v string) (string, bool) {
-			if SecretPath(path) {
+			if _, ok := secretPos(path); ok {
 				return redactedMark, true
 			}
 			return set.maskAt(path, v), false
