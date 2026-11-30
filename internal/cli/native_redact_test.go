@@ -33,6 +33,11 @@ func TestNativeURL(t *testing.T) {
 		{"backslash", "https://a.example\\x", r},
 		{"space", "https://a.example/ x", r},
 		{"bad scheme", "ht tp://a.example", r},
+		{"unlisted scheme", "ftp://a.example", r},
+		{"wss", "wss://a.example/x", "wss://a.example"},
+		{"token scheme", "tokabcdef123456ghi789jkl://example.com", r},
+		{"token label", "https://9f86d081884c7d659a2feaa0c55ad015.mcp.example.com/sse", r},
+		{"base64 label", "https://Q8Zx3LmPw9RkT2vB7nYcK1dH0s.example.com", r},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -54,14 +59,28 @@ func TestNativeArgs(t *testing.T) {
 		want []string
 	}{
 		{"readable", []string{"-y", "@modelcontextprotocol/server-x"}, []string{"-y", "@modelcontextprotocol/server-x"}},
-		{"versioned scoped", []string{"@scope/pkg@1.2.3", "mcp-server-x"}, []string{"@scope/pkg@1.2.3", "mcp-server-x"}},
+		{"versioned scoped", []string{"@scope/pkg@1.2", "mcp-server-x"}, []string{"@scope/pkg@1.2", "mcp-server-x"}},
+		{"long versioned scoped is token-like", []string{"@scope/pkg@1.2.3"}, []string{m}},
+		{"docker", []string{"run", "-i", "--rm", "image-name"}, []string{"run", "-i", "--rm", "image-name"}},
+		{"docker -it", []string{"run", "-it", "--rm", "image-name"}, []string{"run", "-it", "--rm", "image-name"}},
+		{"registry image is redacted", []string{"ghcr.io/acme/app:1.2"}, []string{m}},
+		{"glued short flags", []string{"-pS3cret", "-kKey99", "-it2"}, []string{m, m, m}},
+		{"unknown short flag hides next", []string{"-k", "key"}, []string{"-k", m}},
+		{"inline single dash", []string{"-p=8080"}, []string{m}},
+		{"port needs digits", []string{"-p", "Hunter2", "--port", "80a"}, []string{"-p", m, "--port", m}},
+		{"host values", []string{"--host", "10.0.0.1", "--host", "mcp.example.com", "--host", "9f86d081884c7d659a2feaa0c55ad015"}, []string{"--host", "10.0.0.1", "--host", "mcp.example.com", "--host", m}},
+		{"enumerated values", []string{"--transport", "stdio", "--log-level", "debug", "--mode", "dev", "--mode", "secretword"}, []string{"--transport", "stdio", "--log-level", "debug", "--mode", "dev", "--mode", m}},
+		{"enumerated inline", []string{"--transport=zzz"}, []string{"--transport=" + m}},
+		{"uppercase word", []string{"Hunter2", "ABC"}, []string{m, m}},
+		{"number", []string{"12345", "1234567"}, []string{"12345", m}},
+		{"digit run", []string{"build-1234567"}, []string{m}},
 		{"safe flag values", []string{"--port", "8080", "--transport", "sse"}, []string{"--port", "8080", "--transport", "sse"}},
 		{"safe inline", []string{"--port=8080", "--host=0.0.0.0"}, []string{"--port=8080", "--host=0.0.0.0"}},
 		{"path", []string{"/srv/mcp/server.js"}, []string{"/srv/mcp/server.js"}},
 		{"url", []string{"https://mcp.example.com/sse"}, []string{"https://mcp.example.com"}},
 		{"inline url", []string{"--url=https://mcp.example.com/sse?k=v"}, []string{"--url=https://mcp.example.com"}},
 		{"inline url userinfo", []string{"--url=https://u:p@h/x"}, []string{"--url=" + redactedURLMark}},
-		{"inline", []string{"--token=x", "-API-KEY=y", "--name=z"}, []string{"--token=" + m, "-API-KEY=" + m, "--name=" + m}},
+		{"inline", []string{"--token=x", "-API-KEY=y", "--name=z"}, []string{"--token=" + m, m, "--name=" + m}},
 		{"unknown flag hides next", []string{"--key", "x", "run"}, []string{"--key", m, "run"}},
 		{"two unknown flags", []string{"--password", "--verbose"}, []string{"--password", m}},
 		{"trailing", []string{"--auth"}, []string{"--auth"}},
@@ -77,6 +96,7 @@ func TestNativeArgs(t *testing.T) {
 		{"long hex", []string{strings.Repeat("a", 40)}, []string{m}},
 		{"header", []string{"--header", "Authorization: Bearer X"}, []string{"--header", m}},
 		{"colon word", []string{"a:b"}, []string{m}},
+		{"base64", []string{"Q8Zx+3Lm/Pw9RkT2vB", "q8zx3lmpw9rkt2vb7nyck1dh0s"}, []string{m, m}},
 		{"too long", []string{strings.Repeat("a/", 40)}, []string{m}},
 	}
 	for _, tt := range tests {
@@ -199,6 +219,27 @@ func randAlnum(r *rand.Rand, n int) string {
 	return string(b)
 }
 
+const (
+	b64Std = alnum + "+/"
+	b64URL = alnum + "-_"
+)
+
+// randB64 is a base64-shaped secret of 16 to 64 characters, standard or
+// url-safe, optionally padded, that starts with an upper-case letter.
+func randB64(r *rand.Rand) string {
+	set := pick(r, b64Std, b64URL)
+	n := 16 + r.IntN(49)
+	b := make([]byte, n)
+	for i := range b {
+		b[i] = set[r.IntN(len(set))]
+	}
+	b[0] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"[r.IntN(26)]
+	if r.IntN(3) == 0 {
+		b[n-1] = '='
+	}
+	return string(b)
+}
+
 func pick(r *rand.Rand, xs ...string) string { return xs[r.IntN(len(xs))] }
 
 // hostileURL builds a URL-ish string that embeds secret somewhere other than
@@ -236,7 +277,7 @@ func hostileURL(r *rand.Rand, secret string) string {
 func hostileArgs(r *rand.Rand, secret string) []string {
 	var args []string
 	for range 1 + r.IntN(4) {
-		switch r.IntN(14) {
+		switch r.IntN(18) {
 		case 0:
 			args = append(args, hostileURL(r, secret))
 		case 1:
@@ -265,9 +306,25 @@ func hostileArgs(r *rand.Rand, secret string) []string {
 			args = append(args, "Bearer "+secret)
 		case 13:
 			args = append(args, "--"+pick(r, "a", "b-c")+"="+secret+";"+secret, "{\"apiKey\":\""+secret+"\"}")
+		case 14:
+			args = append(args, pick(r, "-p", "-k", "-a", "-u", "-pw", "-it")+secret)
+		case 15:
+			args = append(args, pick(r, "", "--token", "-y", "serve"), secret, "x", secret+"/"+secret)
+		case 16:
+			args = append(args, pick(r, "https", "http", "wss", "ftp", secret)+"://"+secret+"."+pick(r, "example.com", "h")+"/x")
+		case 17:
+			args = append(args, secret+"://example.com", "--host", secret, "--port", secret, "--transport", secret, "--mode", secret)
 		}
 	}
 	return args
+}
+
+// commandViews joins what the command and type views print for hostile input.
+func commandViews(secret, raw string, secrets apply.SecretSet) string {
+	return strings.Join([]string{
+		nativeCommand(raw, secrets), nativeCommand(secret, secrets), nativeCommand("/opt/"+secret, secrets),
+		nativeCommand("K="+secret+" npx", secrets), nativeType(secret, secrets), nativeType(raw, secrets),
+	}, "\x00")
 }
 
 func TestNativeRedactionRandomized(t *testing.T) {
@@ -276,10 +333,16 @@ func TestNativeRedactionRandomized(t *testing.T) {
 	for seed := range uint64(8) {
 		r := rand.New(rand.NewPCG(seed, 0xC0FFEE))
 		for i := range 400 {
-			secret := "SEKRET" + randAlnum(r, 12+r.IntN(10))
+			secret := "SEKRET" + randAlnum(r, 14+r.IntN(10))
+			if i%2 == 1 {
+				secret = randB64(r)
+			}
 			raw := hostileURL(r, secret)
 			if got := nativeURL(raw, secrets); strings.Contains(got, secret) {
 				t.Fatalf("seed %d #%d: nativeURL(%q) = %q", seed, i, raw, got)
+			}
+			if got := commandViews(secret, raw, secrets); strings.Contains(got, secret) {
+				t.Fatalf("seed %d #%d: command or type printed %q", seed, i, got)
 			}
 			args := hostileArgs(r, secret)
 			got := nativeArgs(args, secrets)
@@ -317,22 +380,15 @@ func FuzzNativeRedaction(f *testing.F) {
 		if !strings.Contains(raw, fuzzMarker) {
 			return
 		}
-		// A secret that is the host itself is printed by design.
-		if _, rest, ok := strings.Cut(raw, "://"); ok && !strings.Contains(rest, "@") {
-			host, _, _ := strings.Cut(rest, "/")
-			host, _, _ = strings.Cut(host, "?")
-			host, _, _ = strings.Cut(host, "#")
-			if strings.Contains(host, fuzzMarker) {
-				return
-			}
-		}
 		if got := nativeURL(raw, secrets); strings.Contains(got, fuzzMarker) {
 			t.Errorf("nativeURL(%q) = %q", raw, got)
 		}
-		lists := [][]string{{"--token", raw}, {"--x", "y", "--token", raw}}
-		if !safeWord(raw, secrets) {
-			lists = append(lists, []string{raw}, []string{"-y", raw})
+		for _, got := range []string{nativeCommand(raw, secrets), nativeType(raw, secrets)} {
+			if strings.Contains(got, fuzzMarker) {
+				t.Errorf("command or type of %q printed %q", raw, got)
+			}
 		}
+		lists := [][]string{{"--token", raw}, {"--x", "y", "--token", raw}, {raw}, {"-y", raw}, {"--host", raw}, {"--port", raw}, {"--transport", raw}}
 		for _, args := range lists {
 			if got := sanitizeAll(nativeArgs(args, secrets)); strings.Contains(strings.Join(got, "\x00"), fuzzMarker) {
 				t.Errorf("nativeArgs(%q) = %q", args, got)
@@ -341,9 +397,8 @@ func FuzzNativeRedaction(f *testing.F) {
 	})
 }
 
-// Round 4 review: secrets the allowlist still prints. Each subtest asserts the
-// wanted behaviour and is skipped as an x-failure until the redactor is fixed.
-func TestNativeRedactionAllowlistGaps(t *testing.T) {
+// Round 4 review: secrets the allowlist printed.
+func TestNativeRedactionAllowlistRound4(t *testing.T) {
 	t.Parallel()
 	secrets := apply.NewSecretSet(nil)
 	// Split so that secret scanners do not flag the fixtures.
@@ -357,53 +412,56 @@ func TestNativeRedactionAllowlistGaps(t *testing.T) {
 		name, secret string
 		in           []string
 	}{
-		// Major: flagRE takes a value glued to a short flag for a flag name;
-		// docs/cli.md says only flag names print. mysql -p<password> is the
-		// usual way to pass a password on a command line.
 		{"attached -p password", "Hunter2Secret", []string{"-pHunter2Secret", "appdb"}},
 		{"attached -a password", "RedisPass1", []string{"-aRedisPass1"}},
 		{"attached -k key", "MySecretKey99", []string{"pkg", "-kMySecretKey99"}},
-		// Major: "/" and "+" split the token runs, so base64 secrets pass
-		// tokenLike as path-like words although docs/cli.md hides "a word
-		// that looks like a token". The AWS documentation example key;
-		// about 14% of random 40-character base64 keys print.
 		{"AWS secret access key", amzExample, []string{"serve", amzExample}},
 		{"base64 with plus and slash", b64, []string{b64}},
-		// Minor: -p is a password flag for mongosh and sshpass; a port value
-		// is digits only.
 		{"-p takes a password", "Hunter2Secret", []string{"-u", "admin", "-p", "Hunter2Secret"}},
 	}
 	for _, tt := range args {
-		t.Run("xfail: args "+tt.name, func(t *testing.T) {
+		t.Run("args "+tt.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: nativeArgs prints this secret")
 			if got := sanitizeAll(nativeArgs(tt.in, secrets)); strings.Contains(strings.Join(got, " "), tt.secret) {
 				t.Errorf("nativeArgs(%q) = %q, prints the secret", tt.in, got)
 			}
 		})
 	}
-	t.Run("xfail: token-looking host", func(t *testing.T) {
+	t.Run("token-looking host", func(t *testing.T) {
 		t.Parallel()
-		// Minor: args apply tokenLike, the URL host does not.
-		t.Skip("xfail: nativeURL prints a token-looking subdomain")
 		const tok = "9f86d081884c7d659a2feaa0c55ad015"
 		if got := nativeURL("https://"+tok+".mcp.example.com/sse", secrets); strings.Contains(got, tok) {
 			t.Errorf("nativeURL = %q, prints the token", got)
 		}
 	})
 	commands := []struct{ name, in, secret string }{
-		// Minor: a command that is not a URL is printed with only known
-		// secrets masked; it is not allowlisted.
 		{"assignment in command", "X=" + liveTok + " npx", liveTok},
 		{"token in command path", "/opt/run-" + hexTok, hexTok},
 	}
 	for _, tt := range commands {
-		t.Run("xfail: command "+tt.name, func(t *testing.T) {
+		t.Run("command "+tt.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: nativeCommand prints this secret")
 			if got := nativeCommand(tt.in, secrets); strings.Contains(got, tt.secret) {
 				t.Errorf("nativeCommand(%q) = %q, prints the secret", tt.in, got)
 			}
 		})
+	}
+}
+
+func TestNativeCommandAndTypeReadable(t *testing.T) {
+	t.Parallel()
+	secrets := apply.NewSecretSet(nil)
+	for _, c := range []string{"npx", "uvx", "docker", "node", "/usr/local/bin/mcp-server"} {
+		if got := nativeCommand(c, secrets); got != c {
+			t.Errorf("nativeCommand(%q) = %q", c, got)
+		}
+	}
+	for _, ty := range []string{"stdio", "http", "sse", "streamable-http", "local", "remote"} {
+		if got := nativeType(ty, secrets); got != ty {
+			t.Errorf("nativeType(%q) = %q", ty, got)
+		}
+	}
+	if got := nativeType("sk-live-"+"abc123", secrets); got != apply.RedactedMark {
+		t.Errorf("nativeType(token) = %q", got)
 	}
 }

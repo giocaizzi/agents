@@ -56,7 +56,14 @@ User paths mirror what `agents apply` writes (home-based; `CODEX_HOME`, `COPILOT
 
 ## Redaction
 
-Exactly as today: env and header values and OAuth client ids never print (keys with `«redacted»`); args and URLs are masked with the config's secrets plus every env, header and client id value found in the discovered files (`layers.Secrets`), the same rule `mcp list` applies to a `.mcp.json` source. Settings values are never printed. `-json` carries the same redacted view.
+Env and header values and OAuth client ids never print (keys with `«redacted»`). Servers read from harness files are untrusted, so URLs and args print by allowlist (history: pattern redaction was replaced by the allowlist after review rounds 1-3):
+
+- URL: only `scheme://host[:port]`, scheme in `http`, `https`, `ws`, `wss`, no token-like host label; anything else is `«redacted url»`.
+- Args: double-dash flag names, a single-dash flag only when exactly one letter or listed, lowercase package and path words, plain numbers, and the values of `--port`, `-p`, `--timeout` (digits), `--host` (hostname or IP), `--transport`, `--log-level`, `--loglevel`, `--mode` (fixed sets). Everything else, and the arg after an unknown flag, is `«redacted»`. Token-like words (long letter and digit mixes, digit or hex runs) and known secrets are hidden.
+- Command and transport type: the same word rule and a fixed set of types.
+- Limit: a literal short secret given as a plain lowercase positional word cannot be detected; keep secrets in env or headers.
+
+Settings values are never printed. `-json` carries the same redacted view.
 
 ## Commands
 

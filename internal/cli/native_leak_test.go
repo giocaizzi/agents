@@ -263,7 +263,7 @@ func TestNativeReadableParts(t *testing.T) {
 	t.Parallel()
 	proj := writeTree(t, t.TempDir(), map[string]string{
 		".git/HEAD": "ref: refs/heads/main\n",
-		".mcp.json": `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-x","/srv/mcp/server.js","--port","8080","--transport","sse"]},"rm":{"type":"sse","url":"https://mcp.example.com/sse"}}}`,
+		".mcp.json": `{"mcpServers":{"fs":{"command":"npx","args":["-y","@modelcontextprotocol/server-x","/srv/mcp/server.js","--port","8080","--transport","sse"]},"dk":{"command":"docker","args":["run","-i","--rm","image-name"]},"rm":{"type":"sse","url":"https://mcp.example.com/sse"}}}`,
 	})
 	d, out, errb, _ := hermeticEnv(t, "harnesses = [\"claude\"]\n")
 	if code := d.Run(context.Background(), []string{"mcp", "show", "fs", "-dir", proj}); code != 0 {
@@ -272,6 +272,15 @@ func TestNativeReadableParts(t *testing.T) {
 	for _, want := range []string{"-y", "@modelcontextprotocol/server-x", "/srv/mcp/server.js", "--port", "8080", "--transport", "sse"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("fs lost %q:\n%s", want, out.String())
+		}
+	}
+	d, out, errb, _ = hermeticEnv(t, "harnesses = [\"claude\"]\n")
+	if code := d.Run(context.Background(), []string{"mcp", "show", "dk", "-dir", proj}); code != 0 {
+		t.Fatalf("exit = %d, stderr %q", code, errb.String())
+	}
+	for _, want := range []string{"docker", "run", "-i", "--rm", "image-name"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("dk lost %q:\n%s", want, out.String())
 		}
 	}
 	d, out, errb, _ = hermeticEnv(t, "harnesses = [\"claude\"]\n")
