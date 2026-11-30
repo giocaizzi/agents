@@ -13,11 +13,11 @@ func TestRedactNativeURL(t *testing.T) {
 	secrets := apply.NewSecretSet([]string{"hunter2-literal"})
 	tests := []struct{ name, in, want string }{
 		{"plain", "https://mcp.example.com/mcp", "https://mcp.example.com/mcp"},
-		{"password", "https://user:pw@mcp.example.com/mcp", "https://user:" + m + "@mcp.example.com/mcp"},
-		{"user only", "https://user@mcp.example.com/", "https://user@mcp.example.com/"},
+		{"password", "https://user:pw@mcp.example.com/mcp", "https://" + m + "@mcp.example.com/mcp"},
+		{"user only", "https://user@mcp.example.com/", "https://" + m + "@mcp.example.com/"},
 		{"query", "https://h/p?api_key=abc&flag&x=1", "https://h/p?api_key=" + m + "&flag&x=" + m},
 		{"fragment", "https://h/p#tok", "https://h/p"},
-		{"all", "https://u:p@h:8443/p?a=b#f", "https://u:" + m + "@h:8443/p?a=" + m},
+		{"all", "https://u:p@h:8443/p?a=b#f", "https://" + m + "@h:8443/p?a=" + m},
 		{"known secret in path", "https://h/hunter2-literal/x", "https://h/" + m + "/x"},
 		{"unparseable known secret", "://hunter2-literal", "://" + m},
 		{"no scheme", "just text", "just text"},

@@ -14,29 +14,22 @@ func secretWords() []string {
 }
 
 // redactNativeURL hides what a URL carries as a credential by its structure:
-// the userinfo password, every query value and the fragment. A string that
+// the whole userinfo, every query value and the fragment. A string that
 // does not parse as a URL with a scheme is only masked with secrets.
 func redactNativeURL(raw string, secrets apply.SecretSet) string {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" {
 		return secrets.Mask(raw)
 	}
-	user, hasUser := "", u.User != nil
-	password := false
-	if hasUser {
-		user = u.User.Username()
-		_, password = u.User.Password()
-	}
+	// The whole userinfo is a credential: a token often stands in the user
+	// name position (https://TOKEN@host), not only after a colon.
+	hasUser := u.User != nil
 	rawQuery := u.RawQuery
 	u.User, u.RawQuery, u.ForceQuery, u.Fragment, u.RawFragment = nil, "", false, "", ""
 	out := u.String()
 	if hasUser {
-		info := url.User(user).String()
-		if password {
-			info += ":" + apply.RedactedMark
-		}
 		if i := strings.Index(out, "//"); i >= 0 {
-			out = out[:i+2] + info + "@" + out[i+2:]
+			out = out[:i+2] + apply.RedactedMark + "@" + out[i+2:]
 		}
 	}
 	if rawQuery != "" {
