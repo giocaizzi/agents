@@ -71,8 +71,10 @@ func safeFlagValue(flag, v string, secrets apply.SecretSet) bool {
 	case "--port", "-p", "--timeout":
 		return numberRE.MatchString(v)
 	case "--host":
-		if _, err := netip.ParseAddr(v); err == nil {
-			return true
+		// An IPv6 zone is free text (fe80::1%anything): an address with one
+		// is not shown.
+		if a, err := netip.ParseAddr(v); err == nil {
+			return a.Zone() == ""
 		}
 		return hostnameRE.MatchString(v) && !tokenHost(v)
 	case "--transport":

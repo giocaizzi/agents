@@ -480,9 +480,8 @@ func TestNativeRedactionHostZone(t *testing.T) {
 		{"inline", "sk_live_SECRETxyz", []string{"--host=::%sk_live_SECRETxyz"}},
 	}
 	for _, tt := range cases {
-		t.Run("xfail: "+tt.name, func(t *testing.T) {
+		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: safeFlagValue accepts an IPv6 zone of any text for --host")
 			if got := sanitizeAll(nativeArgs(tt.in, secrets)); strings.Contains(strings.Join(got, " "), tt.secret) {
 				t.Errorf("nativeArgs(%q) = %q, prints the secret", tt.in, got)
 			}
