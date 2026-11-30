@@ -86,14 +86,12 @@ func (t Target) wholeSecrets() []string {
 }
 
 // Redact replaces the secrets of t in text, the managed content of t in its
-// format, with «redacted»: the value at a secret position, and the long
+// format, with «redacted»: the value at a secret position, whether or not t
+// knows it as a secret (it may come through harness settings), and the long
 // secrets inside args items and URLs. Nothing else is rewritten.
 func (t Target) Redact(text string) string {
 	if t.Format == Text {
 		return redact(text, t.wholeSecrets())
-	}
-	if !t.holdsSecrets() {
-		return text
 	}
 	doc, err := parseLive(t.Format, text)
 	if err != nil {

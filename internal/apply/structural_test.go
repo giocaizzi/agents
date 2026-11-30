@@ -239,3 +239,20 @@ func TestNonStringUnderSecretPositionPolish(t *testing.T) {
 		})
 	}
 }
+
+// A target that carries no known secret still masks its secret positions: a
+// literal there may come through harness settings, not mcp.servers.
+func TestRedactPositionWithoutKnownSecrets(t *testing.T) {
+	t.Parallel()
+	cases := map[Format]string{
+		JSON: `{"mcpServers":{"s":{"command":"x","env":{"PIN":"passthru-S3CRET"}}}}`,
+		TOML: "[mcp_servers.s]\ncommand = 'x'\n[mcp_servers.s.env]\nPIN = 'passthru-S3CRET'\n",
+		YAML: "mcpServers:\n  s:\n    command: x\n    env:\n      PIN: passthru-S3CRET\n",
+	}
+	for f, text := range cases {
+		got := Target{Format: f}.Redact(text)
+		if strings.Contains(got, "passthru-S3CRET") || !strings.Contains(got, redactedMark) {
+			t.Errorf("%s: Redact = %s", formatName(f), got)
+		}
+	}
+}
