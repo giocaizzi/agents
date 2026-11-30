@@ -26,10 +26,10 @@ type scalarMasker struct {
 	str func(path []string, v string) (out string, whole bool)
 }
 
-// SecretSet holds the secret values to mask inside strings: those of at least
-// MinSubstringSecret characters, which are replaced inside the items of an MCP
-// server's args and inside its URL, and the expanded ones, which are replaced
-// inside every string value.
+// SecretSet holds the secret values to mask inside strings: the literal ones of
+// at least MinSubstringSecret characters, which are replaced inside the items
+// of an MCP server's args and inside its URL, and the expanded ones, of any
+// length, which are replaced inside every string value.
 type SecretSet struct {
 	args, anywhere *strings.Replacer
 }
@@ -39,16 +39,21 @@ type SecretSet struct {
 func NewSecretSet(secrets []string) SecretSet { return newSecretSet(secrets, nil) }
 
 func newSecretSet(args, anywhere []string) SecretSet {
-	return SecretSet{args: replacerOf(args), anywhere: replacerOf(anywhere)}
+	// The literal secrets need MinSubstringSecret characters; the expanded
+	// ones are masked whatever their length.
+	long := slices.DeleteFunc(slices.Clone(args), func(s string) bool {
+		return utf8.RuneCountInString(s) < MinSubstringSecret
+	})
+	return SecretSet{args: replacerOf(slices.Concat(long, anywhere)), anywhere: replacerOf(anywhere)}
 }
 
-// replacerOf returns a replacer of the secrets of at least MinSubstringSecret
-// characters, in the forms a decoded string can hold them (raw, query and path
-// escaped), longest first; nil when there are none.
+// replacerOf returns a replacer of the non-empty secrets, in the forms a
+// decoded string can hold them (raw, query and path escaped), longest first;
+// nil when there are none.
 func replacerOf(secrets []string) *strings.Replacer {
 	var pairs []string
 	for _, s := range secrets {
-		if utf8.RuneCountInString(s) < MinSubstringSecret {
+		if s == "" {
 			continue
 		}
 		for _, f := range []string{s, url.QueryEscape(s), url.PathEscape(s)} {

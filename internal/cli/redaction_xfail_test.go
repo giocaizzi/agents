@@ -23,7 +23,6 @@ func TestShortExpandedSecretsRedacted(t *testing.T) {
 	for _, h := range []string{"claude", "copilot", "vscode", "codex", "opencode", "pi", "omp", "antigravity"} {
 		t.Run("xfail: "+h, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: a short ${VAR} value is masked only at env/headers positions (apply.replacerOf drops expanded values under MinSubstringSecret)")
 			e := newStdEnv(t, "")
 			env := map[string]string{"HOME": e.home, "SHORT": short}
 			e.deps.Getenv = func(k string) string { return env[k] }
