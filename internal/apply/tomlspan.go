@@ -453,7 +453,7 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var edits []edit
+	edits := commentEdits(src, tomlComments(src), m)
 	for _, e := range entries {
 		if e.kind != 'k' {
 			continue
@@ -463,33 +463,32 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 			continue
 		}
 		for _, sc := range e.scalars {
-			if mk := m.path(sc.path); mk != "" {
-				edits = append(edits, edit{sc.start, sc.end, `"` + mk + `"`})
-				continue
-			}
-			if sc.other {
-				if mk := m.scalarMark(sc.path, src[sc.start:sc.end]); mk != "" {
-					edits = append(edits, edit{sc.start, sc.end, `"` + mk + `"`})
-				}
-				continue
-			}
-			out, whole := m.str(sc.path, sc.value)
-			switch {
-			case whole:
-				edits = append(edits, edit{sc.start, sc.end, `"` + out + `"`})
-			case out != sc.value:
-				edits = append(edits, edit{sc.start, sc.end, tomlLike(src[sc.start:sc.end], out)})
-			}
-		}
-	}
-	if m.comment != nil {
-		for _, c := range tomlComments(src) {
-			if out := m.comment(src[c[0]:c[1]]); out != src[c[0]:c[1]] {
-				edits = append(edits, edit{c[0], c[1], out})
+			if ed, ok := tomlScalarEdit(src, sc, m); ok {
+				edits = append(edits, ed)
 			}
 		}
 	}
 	return applyEdits(src, edits)
+}
+
+// tomlScalarEdit returns the edit that masks the scalar sc, if any.
+func tomlScalarEdit(src string, sc tomlScalar, m scalarMasker) (edit, bool) {
+	raw := src[sc.start:sc.end]
+	if mk := m.path(sc.path); mk != "" {
+		return edit{sc.start, sc.end, `"` + mk + `"`}, true
+	}
+	if sc.other {
+		mk := m.scalarMark(sc.path, raw)
+		return edit{sc.start, sc.end, `"` + mk + `"`}, mk != ""
+	}
+	out, whole := m.str(sc.path, sc.value)
+	switch {
+	case whole:
+		return edit{sc.start, sc.end, `"` + out + `"`}, true
+	case out != sc.value:
+		return edit{sc.start, sc.end, tomlLike(raw, out)}, true
+	}
+	return edit{}, false
 }
 
 // tomlComments returns the span of every comment of src, a document that
@@ -497,12 +496,12 @@ func maskTOML(src string, m scalarMasker) (string, error) {
 func tomlComments(src string) [][2]int {
 	var out [][2]int
 	for i := 0; i < len(src); {
-		switch c := src[i]; {
-		case c == '#':
+		switch src[i] {
+		case '#':
 			end := lineEnd(src, i)
 			out = append(out, [2]int{i, end})
 			i = end
-		case c == '"' || c == '\'':
+		case '"', '\'':
 			i = skipTOMLString(src, i)
 		default:
 			i++

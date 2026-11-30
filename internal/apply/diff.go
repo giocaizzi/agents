@@ -2,6 +2,7 @@ package apply
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -347,21 +348,46 @@ func redact(text string, secrets []string) string {
 			}
 		}
 	}
-	return replaceLongestFirst(text, pairs)
+	return replaceSecrets(text, pairs)
 }
 
-// replaceLongestFirst replaces every occurrence of each of pairs in text with
-// «redacted», a secret that contains another replaced whole.
-func replaceLongestFirst(text string, pairs []string) string {
-	if len(pairs) == 0 {
+// replaceSecrets replaces every occurrence of each of pairs in text with
+// «redacted». Overlapping and adjacent occurrences, of one secret or of
+// several, merge into one range and one mark, so no tail of a secret survives.
+func replaceSecrets(text string, pairs []string) string {
+	var spans [][2]int
+	for _, p := range pairs {
+		if p == "" {
+			continue
+		}
+		for from := 0; ; {
+			i := strings.Index(text[from:], p)
+			if i < 0 {
+				break
+			}
+			spans = append(spans, [2]int{from + i, from + i + len(p)})
+			from += i + 1
+		}
+	}
+	if len(spans) == 0 {
 		return text
 	}
-	slices.SortStableFunc(pairs, func(a, b string) int { return len(b) - len(a) })
-	args := make([]string, 0, 2*len(pairs))
-	for _, p := range pairs {
-		args = append(args, p, redactedMark)
+	slices.SortFunc(spans, func(a, b [2]int) int { return cmp.Compare(a[0], b[0]) })
+	var sb strings.Builder
+	pos := 0
+	for i := 0; i < len(spans); {
+		end := spans[i][1]
+		j := i + 1
+		for ; j < len(spans) && spans[j][0] <= end; j++ {
+			end = max(end, spans[j][1])
+		}
+		sb.WriteString(text[pos:spans[i][0]])
+		sb.WriteString(redactedMark)
+		pos = end
+		i = j
 	}
-	return strings.NewReplacer(args...).Replace(text)
+	sb.WriteString(text[pos:])
+	return sb.String()
 }
 
 // jsonInner is s as the inside of a JSON string, with HTML escaping or without.

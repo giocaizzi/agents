@@ -468,14 +468,7 @@ func maskJSON(src string, m scalarMasker) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("scan json: %w", err)
 	}
-	var edits []edit
-	if m.comment != nil {
-		for _, c := range comments {
-			if out := m.comment(src[c[0]:c[1]]); out != src[c[0]:c[1]] {
-				edits = append(edits, edit{c[0], c[1], out})
-			}
-		}
-	}
+	edits := commentEdits(src, comments, m)
 	var node func(v *jnode, path []string)
 	node = func(v *jnode, path []string) {
 		if v.kind == '{' {
@@ -495,15 +488,7 @@ func maskJSON(src string, m scalarMasker) (string, error) {
 				node(&v.items[i], appendPath(path, strconv.Itoa(i)))
 			}
 		case src[v.start] == '"':
-			var s string
-			if json.Unmarshal([]byte(src[v.start:v.end]), &s) != nil {
-				return
-			}
-			if out, whole := m.str(path, s); whole {
-				edits = append(edits, edit{v.start, v.end, `"` + out + `"`})
-			} else if out != s {
-				edits = append(edits, edit{v.start, v.end, `"` + jsonInner(out, false) + `"`})
-			}
+			edits = appendJSONString(edits, src, v, path, m)
 		default:
 			if mk := m.scalarMark(path, src[v.start:v.end]); mk != "" {
 				edits = append(edits, edit{v.start, v.end, `"` + mk + `"`})
@@ -512,6 +497,35 @@ func maskJSON(src string, m scalarMasker) (string, error) {
 	}
 	node(root, nil)
 	return applyEdits(src, edits)
+}
+
+// appendJSONString appends the edit that masks the string scalar v, if any.
+func appendJSONString(edits []edit, src string, v *jnode, path []string, m scalarMasker) []edit {
+	var s string
+	if json.Unmarshal([]byte(src[v.start:v.end]), &s) != nil {
+		return edits
+	}
+	if out, whole := m.str(path, s); whole {
+		return append(edits, edit{v.start, v.end, `"` + out + `"`})
+	} else if out != s {
+		return append(edits, edit{v.start, v.end, `"` + jsonInner(out, false) + `"`})
+	}
+	return edits
+}
+
+// commentEdits returns the edits that mask the comments of src, given by
+// their spans.
+func commentEdits(src string, comments [][2]int, m scalarMasker) []edit {
+	if m.comment == nil {
+		return nil
+	}
+	var edits []edit
+	for _, c := range comments {
+		if out := m.comment(src[c[0]:c[1]]); out != src[c[0]:c[1]] {
+			edits = append(edits, edit{c[0], c[1], out})
+		}
+	}
+	return edits
 }
 
 // appendPath returns path followed by key, in a new slice.

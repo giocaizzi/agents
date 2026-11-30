@@ -4,7 +4,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"unicode/utf8"
 )
 
@@ -45,7 +44,7 @@ func (m scalarMasker) scalarMark(path []string, raw string) string {
 // of an MCP server's args and inside its URL, and the expanded ones, of any
 // length, which are replaced inside every string value.
 type SecretSet struct {
-	args, anywhere *strings.Replacer
+	args, anywhere []string        // the forms of the secrets to replace
 	known          map[string]bool // the secrets of args, as written
 }
 
@@ -71,10 +70,9 @@ func newSecretSet(args, anywhere []string) SecretSet {
 // of the set.
 func (s SecretSet) Known(v string) bool { return s.known[v] }
 
-// replacerOf returns a replacer of the non-empty secrets, in the forms a
-// decoded string can hold them (raw, query and path escaped), longest first;
-// nil when there are none.
-func replacerOf(secrets []string) *strings.Replacer {
+// replacerOf returns the non-empty secrets in the forms a decoded string can
+// hold them (raw, query and path escaped); nil when there are none.
+func replacerOf(secrets []string) []string {
 	var pairs []string
 	for _, s := range secrets {
 		if s == "" {
@@ -86,24 +84,13 @@ func replacerOf(secrets []string) *strings.Replacer {
 			}
 		}
 	}
-	if len(pairs) == 0 {
-		return nil
-	}
-	slices.SortStableFunc(pairs, func(a, b string) int { return len(b) - len(a) })
-	args := make([]string, 0, 2*len(pairs))
-	for _, p := range pairs {
-		args = append(args, p, redactedMark)
-	}
-	return strings.NewReplacer(args...)
+	return pairs
 }
 
 // Mask returns v, an item of an MCP server's args or its URL, with every
 // secret of the set replaced by «redacted».
 func (s SecretSet) Mask(v string) string {
-	if s.args == nil {
-		return v
-	}
-	return s.args.Replace(v)
+	return replaceSecrets(v, s.args)
 }
 
 // maskAt returns v, the string at path of a native file, with the secrets
@@ -114,10 +101,7 @@ func (s SecretSet) maskAt(path []string, v string) string {
 	if substringPath(path) {
 		r = s.args
 	}
-	if r == nil {
-		return v
-	}
-	return r.Replace(v)
+	return replaceSecrets(v, r)
 }
 
 // substringPath reports whether the key path of a native file addresses a
