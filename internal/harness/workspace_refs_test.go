@@ -92,9 +92,8 @@ func TestWorkspaceReferenceIsNoLiteralSecret(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, tg := range b.targets {
-		t.Run("xfail: "+filepath.Base(tg.Path), func(t *testing.T) {
+		t.Run(filepath.Base(tg.Path), func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: literalIn takes every value at a secret position, ${VAR} and {env:VAR} references included, so the file is tightened to 0600")
 			if len(tg.Literal) > 0 || len(tg.Sensitive) > 0 {
 				t.Errorf("Literal = %q, Sensitive = %q; want none for a reference", tg.Literal, tg.Sensitive)
 			}

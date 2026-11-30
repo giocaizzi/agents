@@ -66,9 +66,8 @@ func TestJSONRefusesNonFiniteNumbers(t *testing.T) {
 // path of a failed target.
 func TestJSONNonFiniteErrorNamesPathOnce(t *testing.T) {
 	t.Parallel()
-	t.Run("xfail: path printed twice", func(t *testing.T) {
+	t.Run("path printed once", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("xfail: checkFinite prefixes t.Path, which the engine prefixes again")
 		dir := t.TempDir()
 		path := filepath.Join(dir, "c.json")
 		res := runOne(t, engineIn(dir), Target{Owner: "claude", Path: path, Format: JSON, Managed: map[string]any{"x": math.NaN()}})

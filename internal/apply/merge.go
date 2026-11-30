@@ -449,7 +449,7 @@ func checkFinite(t Target, managed *Object) error {
 		return nil
 	}
 	if path, n, found := nonFinite(managed, nil); found {
-		return fmt.Errorf("%s: a JSON file cannot hold the non-finite number %s at %s", t.Path, n, strings.Join(path, "."))
+		return fmt.Errorf("a JSON file cannot hold the non-finite number %s at %s", n, strings.Join(path, "."))
 	}
 	return nil
 }

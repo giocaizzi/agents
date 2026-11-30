@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/giocaizzi/agents/internal/apply"
 )
@@ -27,9 +28,9 @@ func secretsIn(secrets []string, managed any) []string {
 	return out
 }
 
-// walkSecretLeaves calls visit with the text of every string and number of
-// node at or under a secret position (an array or table there is part of
-// the secret).
+// walkSecretLeaves calls visit with the text of every string (not a
+// reference) and number of node at or under a secret position (an array or
+// table there is part of the secret).
 func walkSecretLeaves(node any, path []string, visit func(string)) {
 	walkLeaves(node, path, false, visit)
 }
@@ -40,7 +41,7 @@ func walkLeaves(node any, path []string, under bool, visit func(string)) {
 	case nil, bool:
 		return
 	case string:
-		if under {
+		if under && !isReference(v) {
 			visit(v)
 		}
 		return
@@ -59,6 +60,12 @@ func walkLeaves(node any, path []string, under bool, visit func(string)) {
 	if under && isNumber(node) {
 		visit(fmt.Sprint(node))
 	}
+}
+
+// isReference reports whether v holds an environment reference (${VAR} or
+// opencode's {env:VAR}) that the harness resolves itself: no secret.
+func isReference(v string) bool {
+	return strings.Contains(v, "${") || strings.Contains(v, "{env:")
 }
 
 // isNumber reports whether v is a Go or JSON number.
