@@ -1,0 +1,16 @@
+agents mcp list — servers
+
+  none
+
+  Working directory
+  dir  <proj>
+  root  <proj>
+
+  HARNESS  NAME  SCOPE  STATUS  OWNER  COMMAND OR URL  PATH
+  claude  remote  project  effective  user  https://example.com  <proj>/.mcp.json
+  claude  shared  project  effective  user  npx -y pkg --token=«redacted»  <proj>/.mcp.json
+  claude  shared  user  shadowed  agents  user-shared  <home>/.claude.json
+  codex  shared  project  effective  user  codex-shared  <proj>/.codex/config.toml
+  note: <proj>/.mcp.json: servers need approval in an interactive session
+  note: <proj>/.codex/config.toml: loaded only for a trusted project
+  files only: flags, environment and policy are not shown

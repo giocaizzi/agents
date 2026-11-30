@@ -1,0 +1,5 @@
+  Native MCP files
+    HARNESS  SCOPE    STATUS  SERVERS  PATH
+    claude   user     found   1        /home/acme/.claude.json
+    claude   project  found   2        /p/.mcp.json
+    note: /p/.mcp.json: servers need approval in an interactive session

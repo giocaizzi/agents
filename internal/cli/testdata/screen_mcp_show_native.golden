@@ -1,0 +1,17 @@
+agents mcp show — config
+
+  mcp
+  none
+
+  Native MCP files
+  dir  <proj>
+  root  <proj>
+
+  HARNESS  SCOPE  STATUS  SERVERS  PATH
+  claude  user  found  1  <home>/.claude.json
+  claude  project  found  2  <proj>/.mcp.json
+  claude  local  found  0  <home>/.claude.json [projects.<proj>]
+  codex  user  missing  —  <home>/.codex/config.toml
+  codex  project  found  1  <proj>/.codex/config.toml
+  note: <proj>/.mcp.json: servers need approval in an interactive session
+  note: <proj>/.codex/config.toml: loaded only for a trusted project

@@ -1,0 +1,23 @@
+agents harness show  claude, codex
+
+  Harness
+  none
+
+  Install
+  enabled  true  default
+
+  Layers
+  dir  <proj>
+  root  <proj>
+
+  HARNESS  SCOPE  STATUS  PATH
+  claude  user  missing  <home>/.claude/settings.json
+  claude  user  found  <home>/.claude.json
+  claude  project  found  <proj>/.claude/settings.json
+  claude  project  found  <proj>/.mcp.json
+  claude  local  found  <proj>/.claude/settings.local.json
+  claude  local  found  <home>/.claude.json [projects.<proj>]
+  codex  user  missing  <home>/.codex/config.toml
+  codex  project  found  <proj>/.codex/config.toml
+  note: <proj>/.mcp.json: servers need approval in an interactive session
+  note: <proj>/.codex/config.toml: loaded only for a trusted project

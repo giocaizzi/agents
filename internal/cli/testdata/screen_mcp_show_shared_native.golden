@@ -1,0 +1,21 @@
+agents mcp show — shared
+
+  Server
+  scope  native claude project
+  workspace  <proj>/.mcp.json
+  transport  stdio
+  command  npx
+  args  -y pkg --token=«redacted»
+  env  TOKEN=«redacted»
+
+  Native files
+  none
+
+  Native layers
+  HARNESS  NAME  SCOPE  STATUS  OWNER  COMMAND OR URL  PATH
+  claude  shared  project  effective  user  npx -y pkg --token=«redacted»  <proj>/.mcp.json
+  claude  shared  user  shadowed  agents  user-shared  <home>/.claude.json
+  codex  shared  project  effective  user  codex-shared  <proj>/.codex/config.toml
+  note: <proj>/.mcp.json: servers need approval in an interactive session
+  note: <proj>/.codex/config.toml: loaded only for a trusted project
+  files only: flags, environment and policy are not shown

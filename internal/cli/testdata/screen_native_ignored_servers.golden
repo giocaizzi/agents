@@ -1,0 +1,5 @@
+    HARNESS  NAME  SCOPE    STATUS     OWNER  COMMAND OR URL  PATH
+    claude   both  project  effective  user   project-both    /p/.mcp.json
+    claude   both  managed  ignored    user   managed-both    /etc/managed-mcp.json
+    ignored: /etc/managed-mcp.json: managed-mcp.json takes exclusive control
+    files only: flags, environment and policy are not shown

@@ -1,0 +1,11 @@
+  Layers
+    SCOPE    STATUS  KEYS  AGENTS  SERVERS  PATH
+    project  found   2     0       0        /p/.codex/config.toml
+    user     found   2     1       0        /u/.codex/config.toml
+    ignored keys: /p/.codex/config.toml: notify
+
+  Settings
+    KEY     STATUS     SCOPE    OWNER   ALSO SET IN        PATH
+    model   effective  user     user    project            /u/.codex/config.toml
+    notify  ignored    project  user    user               /p/.codex/config.toml
+    notify  effective  user     agents  project (ignored)  /u/.codex/config.toml

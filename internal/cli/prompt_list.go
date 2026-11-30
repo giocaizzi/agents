@@ -80,7 +80,7 @@ func (d Deps) runPromptList(args []string) int {
 			}
 			table = append(table, []string{st.M + sanitize(l.Name) + st.O, sanitize(l.File), glyph, size, usedByText(l.UsedBy)})
 		}
-		tiersTable(d.Stdout, st, []string{"NAME", "FILE", "EXISTS", "BYTES", "USED BY"}, table)
+		tiersTable(d.Stdout, st, []string{colName, "FILE", "EXISTS", "BYTES", "USED BY"}, table)
 	}
 	fmt.Fprintln(d.Stdout)
 	renderSection(d.Stdout, st, "Config", rows, "instructions")

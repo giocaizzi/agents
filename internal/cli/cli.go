@@ -11,6 +11,7 @@ import (
 	"runtime/debug"
 
 	"github.com/giocaizzi/agents/internal/harnesscli"
+	"github.com/giocaizzi/agents/internal/layers"
 )
 
 // Deps holds the injected dependencies for the CLI.
@@ -33,17 +34,26 @@ type Deps struct {
 	// IsTTY reports whether a writer is a terminal (default term.IsTTY); it
 	// decides the TTY-only decoration of raw-body screens.
 	IsTTY func(io.Writer) bool
+	// Getwd returns the working directory whose native harness files the
+	// list and show screens display (default os.Getwd in Run). Nil skips the
+	// working-directory view unless a command's -dir names one.
+	Getwd func() (string, error)
+	// SystemDirs maps a harness to its managed/system settings directory for
+	// that view (default layers.DefaultSystemDirs in Run); nil reads none.
+	SystemDirs map[string]string
 }
 
 // Run dispatches subcommands with standard OS dependencies.
 func Run(ctx context.Context, args []string, version string) int {
 	d := Deps{
-		Stdin:   os.Stdin,
-		Stdout:  os.Stdout,
-		Stderr:  os.Stderr,
-		Getenv:  os.Getenv,
-		GOOS:    runtime.GOOS,
-		Version: version,
+		Stdin:      os.Stdin,
+		Stdout:     os.Stdout,
+		Stderr:     os.Stderr,
+		Getenv:     os.Getenv,
+		GOOS:       runtime.GOOS,
+		Version:    version,
+		Getwd:      os.Getwd,
+		SystemDirs: layers.DefaultSystemDirs(runtime.GOOS, os.Getenv),
 	}
 	return d.Run(ctx, args)
 }

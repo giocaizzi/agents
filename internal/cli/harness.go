@@ -139,7 +139,7 @@ func (d Deps) renderHarnessStatus(rows []harnessStatusRow) {
 	if showRecorded {
 		header = append(header, "RECORDED_METHOD")
 	}
-	header = append(header, "PATH")
+	header = append(header, colPath)
 	table := make([][]string, 0, len(rows))
 	for _, r := range rows {
 		selected := r.Selected != "no"
