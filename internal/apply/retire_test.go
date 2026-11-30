@@ -229,3 +229,48 @@ func TestDiffOnlyWhenAsked(t *testing.T) {
 		}
 	}
 }
+
+// TestRetireOnlyAcceptedOwners: a run narrowed to some owners retires their
+// dropped paths and leaves the files and manifest entries of the others.
+func TestRetireOnlyAcceptedOwners(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	mine := filepath.Join(dir, "a", "AGENTS.md")
+	dropped := filepath.Join(dir, "a", "extra.json")
+	other := filepath.Join(dir, "b", "AGENTS.md")
+	e := engineIn(dir)
+	all := []Target{
+		{Owner: "a", Path: mine, Format: Text, Managed: "# a\n"},
+		{Owner: "a", Path: dropped, Format: JSON, Managed: retireManaged()},
+		{Owner: "b", Path: other, Format: Text, Managed: "# b\n"},
+	}
+	if _, err := e.Run(all); err != nil {
+		t.Fatal(err)
+	}
+	narrowed := e
+	narrowed.Retire = func(owner string) bool { return owner == "a" }
+	res, err := narrowed.Run(all[:1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res) != 2 || res[1].Target.Path != dropped || res[1].Status != StatusDelete {
+		t.Fatalf("results = %+v", res)
+	}
+	if got := readFileT(t, other); got != "# b\n" {
+		t.Errorf("other owner's file = %q", got)
+	}
+	m, err := loadManifest(e.StatePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := m.Files[other]; !ok {
+		t.Errorf("manifest forgot the other owner's file: %v", m.Files)
+	}
+	if _, ok := m.Files[dropped]; ok {
+		t.Errorf("manifest still lists the retired file: %v", m.Files)
+	}
+	// A full run later still retires the other owner's file.
+	if res, err := e.Run(all[:1]); err != nil || len(res) != 2 || res[1].Target.Path != other || res[1].Status != StatusDelete {
+		t.Errorf("full run = %+v, %v", res, err)
+	}
+}

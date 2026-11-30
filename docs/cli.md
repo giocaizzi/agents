@@ -63,7 +63,7 @@ Validates the resolved config (schema version, harness names, declared layers an
 | `-v` | Say why a harness ignores a key (documentation evidence); the default lists only the harness names |
 | `-json` | Print `{"findings": [...]}` with `where`, `message` and `severity`; always includes the evidence |
 
-Install checks include an error for a method not offered for a harness on this OS, a warning for pruning without an explicit harness list, and info for a selected missing CLI when automatic installation is disabled or its method is `none`. A selected but missing VS Code application is also info; agents does not install it.
+Install checks include an error for a method not offered for a harness on this OS, a warning for pruning without an explicit harness list or with a selection narrowed by `-harnesses` or `AGENTS_HARNESSES`, and info for a selected missing CLI when automatic installation is disabled or its method is `none`. A selected but missing VS Code application is also info; agents does not install it.
 
 `agents check -file -` reads TOML from stdin; `agents check -file - -format yaml` reads YAML. An edit step can therefore check a rendered config before it is written.
 
@@ -127,10 +127,10 @@ Installs missing CLIs for explicitly selected harnesses, writes native files, th
 | Flag | Meaning |
 |---|---|
 | `-n` | Preview installer/removal commands and native file diffs; change nothing and write no state |
-| `-prune` | Enable `install.prune` for this run: remove agents-installed CLIs no longer selected |
+| `-prune` | Enable `install.prune` for this run: remove agents-installed CLIs the config no longer selects |
 | `-json` | Print one JSON document instead of the screen (below) |
 
-Pruning requires an explicit `harnesses` list and is refused with `error prune` (exit 1) for auto-detection or when `-harnesses` narrows the run. Install/file work still proceeds. Failures do not stop other harnesses or file targets; any `error` or `refused` result gives exit 1.
+Pruning requires an explicit `harnesses` list and is refused with `error prune` (exit 1) for auto-detection or when `-harnesses` or `AGENTS_HARNESSES` narrows the run. Install/file work still proceeds. Failures do not stop other harnesses or file targets; any `error` or `refused` result gives exit 1.
 
 Stdout is one result screen, shared with `mcp sync`: a `Harness CLIs` section with one glyph row per CLI action (`✓ installed claude npm 2.1.0`, `i would install ...` with `-n` followed by the commands that would run, `! drift`, `✗ refused remove`, `✗ error install claude`), a `Native files` section with one row per target, and a count footer such as `2 changed · 1 unchanged · 1 refused`. With `-n` the heading carries a dim `dry run` and each changed target is followed by its diff. Warnings, error causes and installer output go to stderr.
 
@@ -157,7 +157,7 @@ The diff of a dry run is the engine's text byte for byte when stdout is not a te
 
 How apply treats files:
 
-- **State manifest.** `agents` records the keys it wrote in each file in `<state>/apply.json`. Only keys listed there are ever removed: a key you dropped from the config disappears from the live file on the next apply, a key `agents` never wrote is never touched. A file `agents` created and no longer produces is deleted, unless you edited it (then it is reported as `drift`, left in place and forgotten by the manifest). Losing the manifest loses removals, not your files.
+- **State manifest.** `agents` records the keys it wrote in each file in `<state>/apply.json`. Only keys listed there are ever removed: a key you dropped from the config disappears from the live file on the next apply, a key `agents` never wrote is never touched. A file `agents` created and no longer produces is deleted, unless you edited it (then it is reported as `drift`, left in place and forgotten by the manifest). Losing the manifest loses removals, not your files. A run narrowed by `-harnesses` or `AGENTS_HARNESSES` retires only the files of the harnesses it covers: the files and manifest entries of the others are left alone until a run whose persistent selection, the top-level `harnesses` key of the config file (or the file named by `AGENTS_CONFIG` or `-file`), leaves them out retires them.
 - **CLI install state.** `<state>/install.json` records installations agents performed, separately from native file ownership. Prune considers only its entries; a user-installed CLI is never removed. Native removal deletes only recorded newly created paths and the Windows user PATH entries that installation added; symlinks and junctions are removed without following them. Package installs use the recorded manager's uninstall. Settings and instruction files keep their independent manifest lifecycle. See [design.md](design.md#install-state-only-removal).
 - **One-time migration.** The first apply of a path that has no manifest entry also deletes the few keys an earlier tool wrote there (for example the local Claude marketplace entry of 0.2 and opencode `mcp.<name>` entries now written under `mcp.servers`). Every later deletion comes from the manifest.
 - **Formats.** JSON, JSONC, TOML and YAML files are edited in place: comments, key order and unrelated formatting are preserved and new keys are appended. An unchanged file is not rewritten.
@@ -318,7 +318,7 @@ Edit the TOML or YAML config, then `agents check`, `agents apply -n`, `agents ap
 
 1. Remove the name from your explicit `harnesses` list. If you want to keep managing its files, keep it selected and set `install.method.<harness> = "none"` instead, so a later apply will not reinstall it.
 2. `agents harness remove -n codex` previews the recorded removal; `agents harness remove codex` performs it.
-3. For declarative removal of all deselected agents-installed CLIs instead, use `agents apply -n -prune`, then `agents apply -prune`. Do not pass `-harnesses` to a prune run. An explicit `harnesses = []` selects nothing and prunes all agents-installed CLIs, never user-installed ones.
+3. For declarative removal of all deselected agents-installed CLIs instead, use `agents apply -n -prune`, then `agents apply -prune`. Do not pass `-harnesses` or set `AGENTS_HARNESSES` for a prune run. An explicit `harnesses = []` selects nothing and prunes all agents-installed CLIs, never user-installed ones.
 
 **Verify:** `agents harness status` no longer reports source `agents` for the removed CLI. `refused remove codex` means it is user-installed; `drift remove codex` means ownership changed and only its record was forgotten.
 **Rollback:** restore any install-method override first, then `agents harness install codex` reinstalls using the current configured/default method, not necessarily the previous version. Restore the selection if wanted. Removed binaries are not backed up; config homes are kept.

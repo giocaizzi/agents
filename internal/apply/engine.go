@@ -24,6 +24,10 @@ type Engine struct {
 	// Partial says the targets are a subset of what agents manages: manifest
 	// paths missing from them are left alone. Otherwise they are retired.
 	Partial bool
+	// Retire, when set, limits retirement to manifest paths whose owner it
+	// accepts: the files and manifest entries of other owners are left alone.
+	// It narrows a run to some harnesses without retiring the rest.
+	Retire func(owner string) bool
 }
 
 // Run applies every target and returns one Result per target, in order. A
@@ -34,7 +38,8 @@ type Engine struct {
 // targets is retired after them: the keys agents managed there are removed,
 // a file agents created that is left empty is deleted, and a Text file is
 // deleted only while it still holds what agents wrote (else it is reported as
-// drift and left). Those results follow the targets' results.
+// drift and left). Those results follow the targets' results. Retire, when
+// set, narrows that to the owners it accepts.
 func (e Engine) Run(targets []Target) ([]Result, error) {
 	old := newManifest()
 	if e.StatePath != "" {
@@ -54,14 +59,7 @@ func (e Engine) Run(targets []Target) ([]Result, error) {
 		next.record(t.Path, entry, forget)
 	}
 	if !e.Partial {
-		paths := make([]string, 0, len(old.Files))
-		for path := range old.Files {
-			if !listed[path] {
-				paths = append(paths, path)
-			}
-		}
-		slices.Sort(paths)
-		for _, path := range paths {
+		for _, path := range e.orphans(old, listed) {
 			res, entry, forget := e.retire(path, old.Files[path])
 			if res != nil {
 				results = append(results, *res)
@@ -75,6 +73,19 @@ func (e Engine) Run(targets []Target) ([]Result, error) {
 		}
 	}
 	return results, nil
+}
+
+// orphans returns, sorted, the manifest paths no target lists that this run
+// may retire.
+func (e Engine) orphans(old *manifest, listed map[string]bool) []string {
+	paths := make([]string, 0, len(old.Files))
+	for path, ent := range old.Files {
+		if !listed[path] && (e.Retire == nil || e.Retire(ent.Owner)) {
+			paths = append(paths, path)
+		}
+	}
+	slices.Sort(paths)
+	return paths
 }
 
 func (e Engine) wantDiff() bool { return e.DryRun || e.Diff }

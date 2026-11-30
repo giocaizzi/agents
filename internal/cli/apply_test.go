@@ -395,3 +395,106 @@ func TestApply_ReviewRound3XFail(t *testing.T) {
 		}
 	})
 }
+
+// TestApply_NarrowedRunLeavesOtherHarnesses: -harnesses and AGENTS_HARNESSES
+// filter a run; it neither deletes nor forgets the files of the harnesses it
+// leaves out, still retires what the harnesses it covers stopped producing,
+// and refuses pruning.
+func TestApply_NarrowedRunLeavesOtherHarnesses(t *testing.T) {
+	t.Parallel()
+	for name, narrow := range map[string]func(e *stdEnv, args []string) (run func() int){
+		"flag": func(e *stdEnv, args []string) func() int {
+			return func() int { return e.run(append(args, "-harnesses", "claude")...) }
+		},
+		"env": func(e *stdEnv, args []string) func() int {
+			return func() int {
+				getenv := e.deps.Getenv
+				defer func() { e.deps.Getenv = getenv }()
+				e.deps.Getenv = func(k string) string {
+					if k == "AGENTS_HARNESSES" {
+						return "claude"
+					}
+					return getenv(k)
+				}
+				return e.run(args...)
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			testNarrowedRun(t, func(e *stdEnv, args ...string) int { return narrow(e, args)() })
+		})
+	}
+}
+
+// testNarrowedRun drives TestApply_NarrowedRunLeavesOtherHarnesses; run
+// runs a command narrowed to claude.
+func testNarrowedRun(t *testing.T, run func(e *stdEnv, args ...string) int) {
+	t.Helper()
+	narrowed := func(e *stdEnv, args ...string) string {
+		t.Helper()
+		if code := run(e, args...); code != 0 {
+			t.Fatalf("narrowed %v exit = %d, out = %s, err = %s", args, code, e.out, e.errOut)
+		}
+		return e.out.String()
+	}
+	e := newStdEnv(t, "")
+	if err := os.MkdirAll(filepath.Join(e.home, "instructions"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.home, "instructions", "core.md"), []byte("# Core\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	head := `schema_version = 1
+harnesses = ["claude", "codex"]
+[install]
+enabled = false
+[instructions]
+dir = "` + filepath.ToSlash(filepath.Join(e.home, "instructions")) + `"
+[instructions.layers.core]
+`
+	codexCfg := "[harness.codex]\nmodel = \"gpt-5\"\ninstructions = [\"core\"]\n"
+	p := e.writeConfig(t, head+"[harness.claude]\ninstructions = [\"core\"]\n"+codexCfg)
+	codex := []string{
+		filepath.Join(e.home, ".codex", "AGENTS.md"),
+		filepath.Join(e.home, ".codex", "config.toml"),
+	}
+	mustRunOK(t, e, "apply", "-file", p)
+	for _, args := range [][]string{{"apply", "-n"}, {"apply"}, {"check"}} {
+		if out := narrowed(e, append(args, "-file", p)...); strings.Contains(out, ".codex") {
+			t.Errorf("narrowed %v touches codex:\n%s", args, out)
+		}
+	}
+	for _, f := range codex {
+		if _, err := os.Stat(f); err != nil {
+			t.Errorf("narrowed apply removed %s: %v", f, err)
+		}
+	}
+	if code := run(e, "apply", "-n", "-prune", "-file", p); code != 1 || !strings.Contains(e.out.String()+e.errOut.String(), "prune is refused") {
+		t.Errorf("narrowed prune exit = %d, out = %s, err = %s", code, e.out, e.errOut)
+	}
+	// Dropping claude's instructions: a narrowed run deletes CLAUDE.md.
+	e.writeConfig(t, head+codexCfg)
+	claudeMD := filepath.Join(e.home, ".claude", "CLAUDE.md")
+	if out := narrowed(e, "apply", "-file", p); !strings.Contains(out, "deleted   "+claudeMD) || strings.Contains(out, ".codex") {
+		t.Errorf("narrowed apply after dropping claude instructions:\n%s", out)
+	}
+	// The manifest still owns the codex files: dropping codex from the
+	// config retires them.
+	e.writeConfig(t, "schema_version = 1\nharnesses = [\"claude\"]\n[install]\nenabled = false\n")
+	out := mustRunOK(t, e, "apply", "-file", p)
+	for _, f := range codex {
+		if !strings.Contains(out, "deleted   "+f) {
+			t.Errorf("deselecting codex did not retire %s:\n%s", f, out)
+		}
+	}
+}
+
+// mustRunOK runs args and returns stdout, failing the test on a non-zero exit.
+func mustRunOK(t *testing.T, e *stdEnv, args ...string) string {
+	t.Helper()
+	if code := e.run(args...); code != 0 {
+		t.Fatalf("%v exit = %d, out = %s, err = %s", args, code, e.out, e.errOut)
+	}
+	return e.out.String()
+}

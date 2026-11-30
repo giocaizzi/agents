@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -169,5 +170,49 @@ func assertReadOnlyNoteIsInfo(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("no read-only note among findings: %v", got.Findings)
+	}
+}
+
+// TestCheck_WarnsPruneOnANarrowedRun: install.prune with a selection from
+// -harnesses or AGENTS_HARNESSES warns that apply will refuse to prune.
+func TestCheck_WarnsPruneOnANarrowedRun(t *testing.T) {
+	t.Parallel()
+	const msg = "prune is refused when -harnesses or AGENTS_HARNESSES narrows the run"
+	for name, tc := range map[string]struct {
+		env  string
+		args []string
+		want bool
+	}{
+		"config": {},
+		"flag":   {args: []string{"-harnesses", "claude"}, want: true},
+		"env":    {env: "claude", want: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			e := newStdEnv(t, "")
+			p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"claude\", \"codex\"]\n[install]\nenabled = false\nprune = true\n")
+			getenv := e.deps.Getenv
+			e.deps.Getenv = func(k string) string {
+				if k == "AGENTS_HARNESSES" {
+					return tc.env
+				}
+				return getenv(k)
+			}
+			if code := e.run(append([]string{"check", "-json", "-file", p}, tc.args...)...); code != 0 {
+				t.Fatalf("exit = %d, out = %s, err = %s", code, e.out, e.errOut)
+			}
+			var got struct {
+				Findings []map[string]string `json:"findings"`
+			}
+			if err := json.Unmarshal(e.out.Bytes(), &got); err != nil {
+				t.Fatalf("%v: %s", err, e.out)
+			}
+			warned := slices.ContainsFunc(got.Findings, func(f map[string]string) bool {
+				return f["where"] == "install.prune" && f["message"] == msg && f["severity"] == "warning"
+			})
+			if warned != tc.want {
+				t.Errorf("warned = %v, want %v; findings = %v", warned, tc.want, got.Findings)
+			}
+		})
 	}
 }

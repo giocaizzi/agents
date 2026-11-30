@@ -72,7 +72,7 @@ func (d Deps) checkFindings(ctx context.Context, r *config.Resolved, verbose, li
 
 // liveFindings compares the native files with what apply would write.
 func liveFindings(r *config.Resolved, targets []apply.Target) []finding.Finding {
-	results, err := apply.Engine{StatePath: filepath.Join(r.Dirs.State, "apply.json"), DryRun: true}.Run(targets)
+	results, err := fileEngine(r, true).Run(targets)
 	if err != nil {
 		return []finding.Finding{finding.New("apply", "%v", err)}
 	}
@@ -184,6 +184,9 @@ func (d Deps) installFindings(ctx context.Context, r *config.Resolved) []finding
 	}
 	if in.Prune && in.Detected {
 		out = append(out, finding.Warn("install.prune", "prune needs an explicit harnesses list"))
+	}
+	if in.Prune && in.Narrowed {
+		out = append(out, finding.Warn("install.prune", "prune is refused when -harnesses or AGENTS_HARNESSES narrows the run"))
 	}
 	st, err := harnesscli.LoadState(filepath.Join(r.Dirs.State, harnesscli.StateFile))
 	if err != nil {

@@ -48,7 +48,7 @@ func parseFormat(name string) (Format, bool) {
 
 // Target is one native file and the keys agents manages in it.
 type Target struct {
-	Owner   string     // harness name, for messages only
+	Owner   string     // harness name, for messages and Engine.Retire
 	Path    string     // absolute
 	Format  Format     // syntax of the file
 	Managed any        // JSON/JSONC/TOML: map[string]any or *Object (ordered); Text: string (whole file content)
