@@ -17,7 +17,16 @@ agents harness show — claude
   <home>/.claude/settings.json  json  1
 
   Layers
-  none
+  SCOPE  STATUS  KEYS  AGENTS  SERVERS  PATH
+  user  missing  —  —  —  <home>/.claude/settings.json
+  user  found  0  0  1  <home>/.claude.json
+  project  found  2  0  0  <proj>/.claude/settings.json
+  project  found  0  0  2  <proj>/.mcp.json
+  local  found  1  0  0  <proj>/.claude/settings.local.json
+  local  found  0  0  0  <home>/.claude.json
+  note: <proj>/.mcp.json: servers need approval in an interactive session
 
   Settings
-  none
+  KEY  SCOPE  OWNER  ALSO SET IN  PATH
+  model  local  user  project  <proj>/.claude/settings.local.json
+  permissions  project  user  —  <proj>/.claude/settings.json
