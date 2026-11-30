@@ -116,3 +116,58 @@ func TestNativeRedactionNeverLeaks(t *testing.T) {
 		})
 	}
 }
+
+// Round 3 review: credential shapes that still print. Each subtest asserts the
+// secret is gone and is skipped until the redactor handles its form.
+func TestNativeRedactionRound3Gaps(t *testing.T) {
+	t.Parallel()
+	const secret = "sk-review3-secret"
+	secrets := apply.NewSecretSet(nil)
+	urls := []struct{ name, in string }{
+		// WHATWG URL parsers (Node, Bun) read these as https://u:SECRET@host;
+		// url.Parse gives an empty host and the credential stays in the path.
+		{"one slash", "https:/u:" + secret + "@mcp.example.com/x"},
+		{"three slashes", "https:///u:" + secret + "@mcp.example.com/x"},
+		{"slash backslash", "https:/\\u:" + secret + "@mcp.example.com/x"},
+		// A '#' or '?' in the password ends the URL head first, so the hand
+		// redactor finds no '@' and keeps "user:<password prefix>".
+		{"hash in password", "https://user:" + secret + "#rest@mcp.example.com/x"},
+		{"question mark in password", "https://user:" + secret + "?rest@mcp.example.com/x"},
+		// Only the first URL of a string is parsed; a second one is path.
+		{"second URL after comma", "https://a.example/x,https://u:" + secret + "@b.example/x"},
+	}
+	for _, tt := range urls {
+		t.Run("xfail: URL "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: redactNativeURL prints the credential of this URL form")
+			if got := redactNativeURL(tt.in, secrets); strings.Contains(got, secret) {
+				t.Errorf("redactNativeURL(%q) = %q, prints the secret", tt.in, got)
+			}
+		})
+	}
+	args := []struct {
+		name string
+		in   []string
+	}{
+		// docs/cli.md covers "the value after -e or --env"; the inline and
+		// joined forms are not.
+		{"inline --env assignment", []string{"run", "--env=GITHUB_TOKEN=" + secret, "img"}},
+		{"joined -e assignment", []string{"run", "-e GITHUB_TOKEN=" + secret, "img"}},
+		{"second URL in arg", []string{"mcp-remote", "https://a.example/x,https://u:" + secret + "@b.example/x"}},
+		{"opaque URL in arg", []string{"mcp-remote", "https:u:" + secret + "@mcp.example.com/x"}},
+		{"one-slash URL in arg", []string{"mcp-remote", "https:/u:" + secret + "@mcp.example.com/x"}},
+		// sanitize drops the tab after redaction: "--token<secret>".
+		{"flag and value joined by tab", []string{"--token\t" + secret}},
+		// A value that starts with "-" is taken for the next flag.
+		{"value starting with a dash", []string{"--token", "-" + secret}},
+	}
+	for _, tt := range args {
+		t.Run("xfail: args "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: redactNativeArgs prints the credential of this arg form")
+			if got := sanitizeAll(redactNativeArgs(tt.in, secrets)); strings.Contains(strings.Join(got, " "), secret) {
+				t.Errorf("redactNativeArgs(%q) = %q, prints the secret", tt.in, got)
+			}
+		})
+	}
+}
