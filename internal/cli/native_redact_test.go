@@ -16,7 +16,7 @@ func TestRedactNativeURL(t *testing.T) {
 		{"plain", "https://mcp.example.com/mcp", "https://mcp.example.com/mcp"},
 		{"password", "https://user:pw@mcp.example.com/mcp", "https://" + m + "@mcp.example.com/mcp"},
 		{"user only", "https://user@mcp.example.com/", "https://" + m + "@mcp.example.com/"},
-		{"query", "https://h/p?api_key=abc&flag&x=1", "https://h/p?api_key=" + m + "&flag&x=" + m},
+		{"query", "https://h/p?api_key=abc&flag&x=1", "https://h/p?api_key=" + m + "&" + m + "&x=" + m},
 		{"fragment", "https://h/p#tok", "https://h/p"},
 		{"all", "https://u:p@h:8443/p?a=b#f", "https://" + m + "@h:8443/p?a=" + m},
 		{"known secret in path", "https://h/hunter2-literal/x", "https://h/" + m + "/x"},
@@ -60,55 +60,58 @@ func TestRedactNativeArgs(t *testing.T) {
 	}
 }
 
-// Review round 2: credentials that still print from native files. Each
-// subtest is an x-failure: remove its t.Skip once redaction covers the form.
-func TestXFailNativeRedactionGaps(t *testing.T) {
+// Every credential shape seen in review must be redacted in the URL and args
+// forms, and in each view of a native file (see native_leak_test.go).
+func TestNativeRedactionNeverLeaks(t *testing.T) {
 	t.Parallel()
 	const secret = "sk-review2-secret"
 	secrets := apply.NewSecretSet(nil)
 	urls := []struct{ name, in string }{
-		// url.Parse fails, so the whole URL falls back to secrets.Mask and the
-		// userinfo prints. WHATWG URL parsers (Node) accept these, so a harness
-		// would connect with them.
 		{"unparseable percent in password", "https://user:50%off-" + secret + "@mcp.example.com/mcp"},
 		{"unparseable space in password", "https://user:pa ss-" + secret + "@mcp.example.com/mcp"},
 		{"unparseable IPv6 host", "https://user:" + secret + "@[::1/mcp"},
-		// Parses with an opaque part: User is nil and String() keeps it.
 		{"opaque userinfo", "https:user:" + secret + "@mcp.example.com/mcp"},
-		// A query part without "=" is kept whole.
 		{"bare query token", "https://mcp.example.com/mcp?" + secret},
+		{"mixed query", "https://mcp.example.com/mcp?a=1&" + secret + "&k=" + secret},
+		{"unparseable query and fragment", "https://u:p%zz@h/x?t=" + secret + "#" + secret},
 	}
 	for _, tt := range urls {
-		t.Run("xfail: URL "+tt.name, func(t *testing.T) {
+		t.Run("URL "+tt.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: redactNativeURL prints the credential of this URL form")
-			if got := redactNativeURL(tt.in, secrets); strings.Contains(got, secret) {
+			if got := redactNativeURL(tt.in, secrets); strings.Contains(got, secret) || strings.Contains(got, "pa ss") {
 				t.Errorf("redactNativeURL(%q) = %q, prints the secret", tt.in, got)
 			}
 		})
 	}
+	m := apply.RedactedMark
 	args := []struct {
 		name string
 		in   []string
+		want []string
 	}{
-		// mcp-remote and similar bridges take the server URL as an arg; it is
-		// not redacted like the url field.
-		{"URL arg query", []string{"-y", "mcp-remote", "https://mcp.example.com/sse?api_key=" + secret}},
-		{"URL arg userinfo", []string{"mcp-remote", "https://user:" + secret + "@mcp.example.com/sse"}},
-		{"URL inline flag", []string{"--url=https://mcp.example.com/sse?token=" + secret}},
-		// A NAME=value arg whose name is secret-like (docker -e, env).
-		{"env assignment", []string{"run", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN=" + secret, "img"}},
-		// An Authorization header value passed as an arg.
-		{"authorization header arg", []string{"--header", "Authorization: Bearer " + secret}},
-		// Flag and value in one arg, space separated.
-		{"flag and value in one arg", []string{"--token " + secret}},
+		{"URL arg query", []string{"-y", "mcp-remote", "https://mcp.example.com/sse?api_key=" + secret}, []string{"-y", "mcp-remote", "https://mcp.example.com/sse?api_key=" + m}},
+		{"URL arg userinfo", []string{"mcp-remote", "https://user:" + secret + "@mcp.example.com/sse"}, []string{"mcp-remote", "https://" + m + "@mcp.example.com/sse"}},
+		{"URL inline flag", []string{"--url=https://mcp.example.com/sse?token=" + secret}, []string{"--url=https://mcp.example.com/sse?token=" + m}},
+		{"URL mid token", []string{"x=https://u:" + secret + "@h/p"}, []string{"x=https://" + m + "@h/p"}},
+		{"env assignment", []string{"run", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN=" + secret, "img"}, []string{"run", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN=" + m, "img"}},
+		{"authorization header arg", []string{"--header", "Authorization: Bearer " + secret}, []string{"--header", "Authorization: " + m}},
+		{"short header api key", []string{"-H", "X-Api-Key: " + secret}, []string{"-H", "X-Api-Key: " + m}},
+		{"inline header", []string{"--header=Cookie: s=" + secret}, []string{"--header=Cookie: " + m}},
+		{"header without colon", []string{"-H", secret}, []string{"-H", m}},
+		{"harmless header kept", []string{"-H", "Accept: text/plain"}, []string{"-H", "Accept: text/plain"}},
+		{"flag and value in one arg", []string{"--token " + secret}, []string{"--token " + m}},
+		{"header flag and value in one arg", []string{"-H Authorization: Bearer " + secret}, []string{"-H " + "Authorization: " + m}},
+		{"plain env kept", []string{"-e", "MODE=dev"}, []string{"-e", "MODE=dev"}},
 	}
 	for _, tt := range args {
-		t.Run("xfail: args "+tt.name, func(t *testing.T) {
+		t.Run("args "+tt.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: redactNativeArgs prints the credential of this arg form")
-			if got := redactNativeArgs(tt.in, secrets); strings.Contains(strings.Join(got, " "), secret) {
+			got := redactNativeArgs(tt.in, secrets)
+			if strings.Contains(strings.Join(got, " "), secret) {
 				t.Errorf("redactNativeArgs(%q) = %q, prints the secret", tt.in, got)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("redactNativeArgs(%q) = %q, want %q", tt.in, got, tt.want)
 			}
 		})
 	}

@@ -14,6 +14,9 @@ import (
 var leakSecrets = []string{
 	"userinfo-password-0001", "query-api-key-0002", "flag-token-0003", "flag-key-0004",
 	"env-value-0005", "header-value-0006", "client-id-0007", "fragment-secret-0008",
+	"pct-pass-0010", "space-pass-0011", "ipv6-pass-0012", "opaque-pass-0013", "bare-query-0014",
+	"arg-query-0015", "arg-userinfo-0016", "inline-url-0017", "docker-env-0018", "auth-header-0019",
+	"apikey-header-0020", "joined-flag-0021",
 }
 
 // leakTree is a project with native MCP files that carry a secret in every
@@ -25,7 +28,13 @@ func leakTree(t *testing.T) string {
 		".mcp.json": `{"mcpServers":{
 			"remote":{"type":"http","url":"https://user:userinfo-password-0001@mcp.example.com/mcp?api_key=query-api-key-0002&v=1#fragment-secret-0008",
 				"headers":{"Authorization":"header-value-0006"}},
-			"local":{"command":"npx","args":["-y","pkg","--token=flag-token-0003","--key","flag-key-0004"],"env":{"TOKEN":"env-value-0005"}}}}`,
+			"local":{"command":"npx","args":["-y","pkg","--token=flag-token-0003","--key","flag-key-0004"],"env":{"TOKEN":"env-value-0005"}},
+			"u1":{"url":"https://user:50%off-pct-pass-0010@mcp.example.com/mcp"},
+			"u2":{"url":"https://user:pa ss-space-pass-0011@mcp.example.com/mcp"},
+			"u3":{"url":"https://user:ipv6-pass-0012@[::1/mcp"},
+			"u4":{"url":"https:user:opaque-pass-0013@mcp.example.com/mcp"},
+			"u5":{"url":"https://mcp.example.com/mcp?bare-query-0014&a=1"},
+			"bridge":{"command":"npx","args":["-y","mcp-remote","https://mcp.example.com/sse?api_key=arg-query-0015","https://user:arg-userinfo-0016@mcp.example.com/sse","--url=https://mcp.example.com/sse?token=inline-url-0017","-e","GITHUB_PERSONAL_ACCESS_TOKEN=docker-env-0018","--header","Authorization: Bearer auth-header-0019","-H","X-Api-Key: apikey-header-0020","--token joined-flag-0021"]}}}`,
 		".codex/config.toml":      "[mcp_servers.cx]\nurl = \"https://mcp.example.com/x?token=query-api-key-0002\"\n[mcp_servers.cx.http_headers]\nAuthorization = \"header-value-0006\"\n",
 		".opencode/opencode.json": `{"mcp":{"oc":{"type":"remote","url":"https://mcp.example.com/y","oauth":{"clientId":"client-id-0007"}}}}`,
 	})
@@ -47,8 +56,16 @@ func TestNativeCredentialsDoNotLeak(t *testing.T) {
 		{"mcp", "show", "oc", "-json", "-dir", proj},
 		{"mcp", "show", "-dir", proj},
 		{"mcp", "show", "-json", "-dir", proj},
+		{"mcp", "show", "bridge", "-dir", proj},
+		{"mcp", "show", "bridge", "-json", "-dir", proj},
+		{"mcp", "show", "u1", "-dir", proj},
+		{"mcp", "show", "u1", "-json", "-dir", proj},
+		{"mcp", "show", "u2", "-json", "-dir", proj},
+		{"mcp", "show", "u3", "-json", "-dir", proj},
+		{"mcp", "show", "u4", "-json", "-dir", proj},
+		{"mcp", "show", "u5", "-json", "-dir", proj},
 	} {
-		d, out, errb, _ := hermeticEnv(t, "harnesses = [\"claude\", \"codex\", \"opencode\"]\n")
+		d, out, errb, _ := hermeticEnv(t, "harnesses = [\"claude\", \"copilot\", \"codex\", \"opencode\"]\n")
 		if code := d.Run(context.Background(), args); code != 0 {
 			t.Fatalf("%v: exit = %d, stderr %q", args, code, errb.String())
 		}
