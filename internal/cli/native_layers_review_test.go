@@ -8,17 +8,6 @@ import (
 	"testing"
 )
 
-// xfail records a known bug: failed is true while the bug is present. The test
-// is skipped as an expected failure then, and fails once the bug is fixed so
-// the marker is removed with the fix.
-func xfail(t *testing.T, reason string, failed bool) {
-	t.Helper()
-	if !failed {
-		t.Fatalf("xpass: %s: the bug is fixed, drop the xfail", reason)
-	}
-	t.Skip("xfail: " + reason)
-}
-
 // writeTree writes files (slash paths relative to dir) and returns dir.
 func writeTree(t *testing.T, dir string, files map[string]string) string {
 	t.Helper()
@@ -58,7 +47,7 @@ func nativeListJSON(t *testing.T, proj, managedDir string) (string, []nativeServ
 // project and local servers do not load at all
 // (https://code.claude.com/docs/en/managed-mcp, "Exclusive control with
 // managed-mcp.json"), so none of them is effective.
-func TestXFailClaudeManagedMCPIsExclusive(t *testing.T) {
+func TestClaudeManagedMCPIsExclusive(t *testing.T) {
 	t.Parallel()
 	managed := writeTree(t, t.TempDir(), map[string]string{
 		"managed-mcp.json": `{"mcpServers":{"corp":{"command":"corp-server"}}}`,
@@ -68,11 +57,13 @@ func TestXFailClaudeManagedMCPIsExclusive(t *testing.T) {
 		".mcp.json": `{"mcpServers":{"repo":{"command":"repo-server"}}}`,
 	})
 	_, rows := nativeListJSON(t, proj, managed)
-	effective := false
+	status := map[string]string{}
 	for _, r := range rows {
-		if r.Harness == "claude" && r.Name == "repo" && r.Status == nativeEffective {
-			effective = true
+		if r.Harness == "claude" {
+			status[r.Name] = r.Status
 		}
 	}
-	xfail(t, "a project server shows as effective although managed-mcp.json excludes it", effective)
+	if status["repo"] != nativeIgnored || status["corp"] != nativeEffective {
+		t.Errorf("claude statuses = %v, want repo %q and corp %q", status, nativeIgnored, nativeEffective)
+	}
 }

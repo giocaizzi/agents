@@ -82,7 +82,7 @@ func TestNativeYAMLErrorDoesNotLeak(t *testing.T) {
 		leaked = leaked || strings.Contains(out.String()+errb.String(), secret)
 	}
 	if leaked {
-		xfail(t, "a YAML parse error quotes the settings value (fixed in internal/layers)", true)
+		t.Error("harness show omp printed the value quoted by a YAML parse error")
 	}
 }
 
