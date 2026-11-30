@@ -302,3 +302,44 @@ func TestNestedSecretScalarsMasked(t *testing.T) {
 		})
 	}
 }
+
+// A number at a secret position is part of the secret, like a string there:
+// the same digits in a comment or inside a server's args print redacted, in a
+// diff and in Redact. Today only strings at a position feed the secret set
+// (walkSecrets), so the number prints in clear outside its position.
+func TestNumberSecretMaskedInCommentsAndArgs(t *testing.T) {
+	t.Parallel()
+	const tok = "87654321"
+	cases := []struct {
+		name, file, live string
+		f                Format
+	}{
+		{"jsonc", "c.jsonc", `{"mcpServers":{"s":{"command":"x","args":["--pin=87654321"],"env":{"PIN":87654321 /* 87654321 */}}}}`, JSONC},
+		{"toml", "c.toml", "[mcpServers.s]\ncommand = 'x'\nargs = ['--pin=87654321']\n[mcpServers.s.env]\nPIN = 87654321 # 87654321\n", TOML},
+		{"yaml", "c.yaml", "mcpServers:\n  s:\n    command: x\n    args: [--pin=87654321]\n    env:\n      PIN: 87654321 # 87654321\n", YAML},
+	}
+	for _, tc := range cases {
+		t.Run("xfail: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: walkSecrets feeds only strings at a secret position into the secret set")
+			if got := (Target{Format: tc.f}).Redact(tc.live); strings.Contains(got, tok) {
+				t.Errorf("Redact leaks %q:\n%s", tok, got)
+			}
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := engineIn(dir)
+			e.DryRun = true
+			managed := map[string]any{"mcpServers": map[string]any{"s": map[string]any{"command": "x", "args": []any{"--pin=87654321"}, "env": map[string]any{"PIN": "new-pin-999999"}}}}
+			res := runOne(t, e, Target{Path: path, Format: tc.f, Managed: managed, Sensitive: []string{"new-pin-999999"}})
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			if strings.Contains(res.Diff, tok) {
+				t.Errorf("diff leaks %q:\n%s", tok, res.Diff)
+			}
+		})
+	}
+}
