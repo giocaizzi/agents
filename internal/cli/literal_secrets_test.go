@@ -219,9 +219,8 @@ func TestLiteralSecretsShortValuesKeepModes(t *testing.T) {
 }
 
 // Removing an MCP server from the config prints its old values as «removed»
-// on the - lines of every native file. Codex's config.toml is written with
-// TOML literal strings ('...'), which the removed-value mask does not match,
-// so the old header and env values print in clear text there.
+// on the - lines of every native file, Codex's TOML literal strings ('...')
+// included.
 func TestLiteralSecretsRemovedServerRedacted(t *testing.T) {
 	t.Parallel()
 	const servers = `
