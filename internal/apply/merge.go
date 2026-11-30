@@ -52,10 +52,8 @@ func merge(t Target, prev fileEntry, had bool, liveText string, exists bool) (pl
 	if !ok {
 		return planned{}, fmt.Errorf("managed document must be an object, got %T", t.Managed)
 	}
-	if t.Format == JSON || t.Format == JSONC {
-		if path, n, found := nonFinite(mo, nil); found {
-			return planned{}, fmt.Errorf("%s: a JSON file cannot hold the non-finite number %s at %s", t.Path, n, strings.Join(path, "."))
-		}
+	if err = checkFinite(t, mo); err != nil {
+		return planned{}, err
 	}
 
 	unions := map[string]bool{}
@@ -444,6 +442,18 @@ func containsEqual(list []any, v any) bool {
 	return false
 }
 
+// checkFinite refuses a JSON or JSONC target whose managed document holds an
+// infinite or NaN number, naming the value and its key.
+func checkFinite(t Target, managed *Object) error {
+	if t.Format != JSON && t.Format != JSONC {
+		return nil
+	}
+	if path, n, found := nonFinite(managed, nil); found {
+		return fmt.Errorf("%s: a JSON file cannot hold the non-finite number %s at %s", t.Path, n, strings.Join(path, "."))
+	}
+	return nil
+}
+
 // nonFinite returns the path and literal of the first infinite or NaN number
 // under v (see specialFloat), which JSON cannot encode.
 func nonFinite(v any, path []string) ([]string, json.Number, bool) {
@@ -461,7 +471,7 @@ func nonFinite(v any, path []string) ([]string, json.Number, bool) {
 			}
 		}
 	case json.Number:
-		if t == "inf" || t == "-inf" || t == "nan" {
+		if t == numInf || t == numNegInf || t == numNaN {
 			return path, t, true
 		}
 	}

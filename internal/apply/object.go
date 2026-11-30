@@ -175,6 +175,13 @@ func normalize(v any) (any, error) {
 	}
 }
 
+// The special floats of the document model, in their TOML spelling.
+const (
+	numInf    json.Number = "inf"
+	numNegInf json.Number = "-inf"
+	numNaN    json.Number = "nan"
+)
+
 // specialFloat returns the TOML literal (inf, -inf or nan) of an infinite or
 // NaN float, which JSON cannot encode, as a number of the document model. A
 // TOML file writes it back as is; a JSON file refuses it.
@@ -190,11 +197,11 @@ func specialFloat(v any) (json.Number, bool) {
 	}
 	switch {
 	case math.IsNaN(f):
-		return "nan", true
+		return numNaN, true
 	case math.IsInf(f, 1):
-		return "inf", true
+		return numInf, true
 	case math.IsInf(f, -1):
-		return "-inf", true
+		return numNegInf, true
 	}
 	return "", false
 }
