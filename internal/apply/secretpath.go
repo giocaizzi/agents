@@ -1,6 +1,7 @@
 package apply
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 )
@@ -48,8 +49,8 @@ func secretPos(path []string) ([]string, bool) {
 	return nil, false
 }
 
-// walkSecrets calls visit with the path and value of every string at or under
-// a secret position of doc.
+// walkSecrets calls visit with the path and text of every string and number
+// at or under a secret position of doc.
 func walkSecrets(doc any, path []string, visit func(path []string, v string)) {
 	switch n := doc.(type) {
 	case *Object:
@@ -63,6 +64,10 @@ func walkSecrets(doc any, path []string, visit func(path []string, v string)) {
 	case string:
 		if _, ok := secretPos(path); ok {
 			visit(path, n)
+		}
+	case json.Number:
+		if _, ok := secretPos(path); ok {
+			visit(path, string(n))
 		}
 	}
 }

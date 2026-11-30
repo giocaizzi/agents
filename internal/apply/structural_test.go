@@ -305,8 +305,7 @@ func TestNestedSecretScalarsMasked(t *testing.T) {
 
 // A number at a secret position is part of the secret, like a string there:
 // the same digits in a comment or inside a server's args print redacted, in a
-// diff and in Redact. Today only strings at a position feed the secret set
-// (walkSecrets), so the number prints in clear outside its position.
+// diff and in Redact.
 func TestNumberSecretMaskedInCommentsAndArgs(t *testing.T) {
 	t.Parallel()
 	const tok = "87654321"
@@ -319,9 +318,8 @@ func TestNumberSecretMaskedInCommentsAndArgs(t *testing.T) {
 		{"yaml", "c.yaml", "mcpServers:\n  s:\n    command: x\n    args: [--pin=87654321]\n    env:\n      PIN: 87654321 # 87654321\n", YAML},
 	}
 	for _, tc := range cases {
-		t.Run("xfail: "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: walkSecrets feeds only strings at a secret position into the secret set")
 			if got := (Target{Format: tc.f}).Redact(tc.live); strings.Contains(got, tok) {
 				t.Errorf("Redact leaks %q:\n%s", tok, got)
 			}

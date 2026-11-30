@@ -148,10 +148,18 @@ func (b *builder) sensitiveIn(managed any) []string {
 	return out
 }
 
-// literalIn lists the literal secret values of the config (see
-// config.Secrets) that managed content holds.
+// literalIn lists the literal secret values that managed content holds at a
+// secret position: those of the config (see config.Secrets) and any other
+// value written there, such as one passed through harness.<name>.settings,
+// so the file is kept private (0600) and redacted alike.
 func (b *builder) literalIn(managed any) []string {
-	return secretsIn(config.Secrets(b.cfg), managed)
+	var out []string
+	walkSecretLeaves(managed, nil, func(v string) {
+		if v != "" && !slices.Contains(out, v) {
+			out = append(out, v)
+		}
+	})
+	return out
 }
 
 // mergeSensitive joins value lists, sorted and without duplicates.

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -94,5 +95,38 @@ func TestRenderPassthroughSecretPositionRedacted(t *testing.T) {
 				assertNoLiterals(t, strings.Join(args, " "), e.out.String(), tok)
 			}
 		})
+	}
+}
+
+// A literal at an MCP secret position that comes through harness.<h>.settings
+// is a secret of the target: apply tightens a wider live file to 0600.
+func TestPassthroughSecretPositionTightensMode(t *testing.T) {
+	t.Parallel()
+	if runtime.GOOS == "windows" {
+		t.Skip("file modes are not enforced on Windows")
+	}
+	e := newStdEnv(t, "")
+	dir := filepath.Join(e.home, ".codex")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	live := filepath.Join(dir, "config.toml")
+	if err := os.WriteFile(live, []byte("model = \"m\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chmod(live, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	p := e.writeConfig(t, "schema_version = 1\nharnesses = [\"codex\"]\n"+
+		"[harness.codex.settings.mcp_servers.x]\ncommand = \"c\"\n[harness.codex.settings.mcp_servers.x.env]\nPIN = \"passthru-S3CRET\"\n")
+	if code := e.run("apply", "-file", p); code != 0 {
+		t.Fatalf("apply exit = %d, stderr = %s", code, e.errOut)
+	}
+	info, err := os.Stat(live)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != 0o600 {
+		t.Errorf("config.toml holds a secret through settings but its mode is %o, want 600", got)
 	}
 }

@@ -153,7 +153,8 @@ func (d *diffMasker) migrated(path []string) bool {
 		slices.ContainsFunc(d.legacy, func(l []string) bool { return hasPrefixPath(path, l) })
 }
 
-// secretValues returns the strings of doc at a secret position.
+// secretValues returns the strings and numbers of doc at or under a secret
+// position, as text.
 func secretValues(doc *Object) []string {
 	var out []string
 	walkSecrets(doc, nil, func(_ []string, v string) { out = append(out, v) })
