@@ -20,6 +20,7 @@ const dirFlagUsage = "inspect the native files seen from this directory instead 
 const (
 	nativeEffective = "effective"
 	nativeShadowed  = "shadowed"
+	nativeIgnored   = "ignored"
 	ownerAgents     = "agents"
 	ownerUser       = "user"
 )
@@ -116,9 +117,11 @@ func (d Deps) nativeView(r *config.Resolved, dirFlag string, hs []config.Harness
 	if err != nil || !ok {
 		return nil, err
 	}
-	ls := d.nativeLayers(r, dir)
+	var ls []layers.Layer
 	if hs != nil {
 		ls = d.discoverLayers(r, dir, hs)
+	} else {
+		ls = d.nativeLayers(r, dir)
 	}
 	secrets := append(config.Secrets(&r.Config), layers.Secrets(ls)...)
 	return &nativeView{dir: dir, layers: ls, secrets: apply.NewSecretSet(secrets)}, nil

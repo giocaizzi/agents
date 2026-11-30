@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -53,20 +52,6 @@ func nativeListJSON(t *testing.T, proj, managedDir string) (string, []nativeServ
 		t.Fatalf("%v\n%s", err, out.String())
 	}
 	return out.String(), doc.Native
-}
-
-// A password in a URL's userinfo is a credential by the URL's own structure
-// (net/url's Redacted masks it); mcp list now prints user and project files
-// such as ~/.claude.json and .mcp.json by default.
-func TestXFailNativeURLUserinfoPasswordIsRedacted(t *testing.T) {
-	t.Parallel()
-	const password = "sk-userinfo-password-0001"
-	proj := writeTree(t, t.TempDir(), map[string]string{
-		".git/HEAD": "ref: refs/heads/main\n",
-		".mcp.json": `{"mcpServers":{"remote":{"type":"http","url":"https://user:` + password + `@mcp.example.com/mcp"}}}`,
-	})
-	out, _ := nativeListJSON(t, proj, "")
-	xfail(t, "mcp list prints the password of a native server URL", strings.Contains(out, password))
 }
 
 // With a managed-mcp.json deployed, Claude Code loads only its servers: user,

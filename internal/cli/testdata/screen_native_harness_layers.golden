@@ -9,9 +9,9 @@
     error: /p/.claude/settings.json: line 1: bad
 
   Settings
-    KEY    SCOPE  OWNER   ALSO SET IN   PATH
-    model  local  user    project,user  /p/.claude/settings.local.json
-    env    user   agents  —             /u
+    KEY    STATUS     SCOPE  OWNER   ALSO SET IN   PATH
+    model  effective  local  user    project,user  /p/.claude/settings.local.json
+    env    effective  user   agents  —             /u
 
   Layers
     HARNESS  SCOPE    STATUS   PATH

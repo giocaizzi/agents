@@ -323,8 +323,8 @@ func TestRenderHarnessLayers(t *testing.T) {
 	renderHarnessLayers(&b, st, nil, harnessLayerViews(ls, "claude"))
 	b.WriteString("\n")
 	renderHarnessSettings(&b, st, []settingView{
-		{Key: "model", Scope: "local", Path: "/p/.claude/settings.local.json", Owner: "user", Also: []settingAlso{{Scope: "project", Path: "/p/.claude/settings.json"}, {Scope: "user", Path: "/u"}}},
-		{Key: "env", Scope: "user", Path: "/u", Owner: "agents", Also: []settingAlso{}},
+		{Key: "model", Status: "effective", Scope: "local", Path: "/p/.claude/settings.local.json", Owner: "user", Also: []settingAlso{{Scope: "project", Path: "/p/.claude/settings.json"}, {Scope: "user", Path: "/u"}}},
+		{Key: "env", Status: "effective", Scope: "user", Path: "/u", Owner: "agents", Also: []settingAlso{}},
 	})
 	b.WriteString("\n")
 	renderAllHarnessLayers(&b, st, nil, ls)

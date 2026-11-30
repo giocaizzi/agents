@@ -30,6 +30,6 @@ agents harness show — claude
   note: <proj>/.mcp.json: servers need approval in an interactive session
 
   Settings
-  KEY  SCOPE  OWNER  ALSO SET IN  PATH
-  model  local  user  project  <proj>/.claude/settings.local.json
-  permissions  project  user  —  <proj>/.claude/settings.json
+  KEY  STATUS  SCOPE  OWNER  ALSO SET IN  PATH
+  model  effective  local  user  project  <proj>/.claude/settings.local.json
+  permissions  effective  project  user  —  <proj>/.claude/settings.json

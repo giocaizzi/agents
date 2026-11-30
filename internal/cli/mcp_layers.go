@@ -27,6 +27,7 @@ type nativeServerView struct {
 	ShadowedBy      string            `json:"shadowed_by"`
 	ShadowedByScope string            `json:"shadowed_by_scope"`
 	ShadowedByKey   string            `json:"shadowed_by_key"`
+	IgnoredReason   string            `json:"ignored_reason"`
 	Transport       string            `json:"transport"`
 	Command         string            `json:"command"`
 	Args            []string          `json:"args"`
@@ -77,10 +78,12 @@ func newNativeRow(l layers.Layer, s layers.Server, winner *layers.Layer, secrets
 	v := nativeServerView{
 		Harness: sanitize(l.Harness), Name: sanitize(s.Name), Scope: scopeWord(l.Scope), Path: sanitize(l.Path), Key: layerKey(l),
 		Status: nativeEffective, Owner: ownerOf(s.Managed), Transport: sanitize(s.Transport),
-		Command: sanitize(s.Command), Args: maskAll(s.Args, secrets), URL: sanitize(secrets.Mask(s.URL)),
+		Command: sanitize(s.Command), Args: sanitizeAll(redactNativeArgs(s.Args, secrets)), URL: sanitize(redactNativeURL(s.URL, secrets)),
 		Env: redactedMap(s.Env), Headers: redactedMap(s.Headers), Note: sanitize(l.Note),
 	}
-	if winner != nil {
+	if l.IgnoredServers != "" {
+		v.Status, v.IgnoredReason = nativeIgnored, sanitize(l.IgnoredServers)
+	} else if winner != nil {
 		v.Status = nativeShadowed
 		v.ShadowedBy, v.ShadowedByScope, v.ShadowedByKey = sanitize(winner.Path), scopeWord(winner.Scope), layerKey(*winner)
 	}
@@ -96,27 +99,40 @@ func findServer(l layers.Layer, name string) (layers.Server, bool) {
 }
 
 // nativeServerRows lists, per harness and server, the effective definition
-// then the ones it shadows.
+// then the ones it shadows. When every layer that defines a name is ignored
+// there is no effective row: each is listed as ignored.
 func nativeServerRows(ls []layers.Layer, secrets apply.SecretSet) []nativeRow {
+	return nativeServerRowsOf(ls, layers.EffectiveServers(ls), secrets)
+}
+
+func nativeServerRowsOf(ls []layers.Layer, origins []layers.Origin, secrets apply.SecretSet) []nativeRow {
 	var out []nativeRow
-	for _, o := range layers.EffectiveServers(ls) {
-		if o.Layer < 0 || o.Layer >= len(ls) {
-			continue
-		}
-		win := ls[o.Layer]
-		if s, ok := findServer(win, o.Name); ok {
-			out = append(out, newNativeRow(win, s, nil, secrets))
+	for _, o := range origins {
+		var win *layers.Layer
+		if o.Layer >= 0 && o.Layer < len(ls) {
+			win = &ls[o.Layer]
+			if s, ok := findServer(*win, o.Name); ok {
+				out = append(out, newNativeRow(*win, s, nil, secrets))
+			}
 		}
 		for _, i := range o.Also {
 			if i < 0 || i >= len(ls) {
 				continue
 			}
 			if s, ok := findServer(ls[i], o.Name); ok {
-				out = append(out, newNativeRow(ls[i], s, &win, secrets))
+				out = append(out, newNativeRow(ls[i], s, win, secrets))
 			}
 		}
 	}
 	return out
+}
+
+// firstEffective is the first effective row, else the first row.
+func firstEffective(rows []nativeRow) nativeRow {
+	if i := slices.IndexFunc(rows, func(r nativeRow) bool { return r.view.Status == nativeEffective }); i >= 0 {
+		return rows[i]
+	}
+	return rows[0]
 }
 
 // onlyNamed keeps the rows of the server called name.
@@ -150,7 +166,7 @@ func renderNativeServers(w io.Writer, st term.Style, rows []nativeServerView) {
 	table := make([][]string, len(rows))
 	for i, v := range rows {
 		status := v.Status
-		if v.Status == nativeShadowed {
+		if v.Status != nativeEffective {
 			status = st.D + v.Status + st.O
 		}
 		table[i] = []string{
@@ -159,15 +175,21 @@ func renderNativeServers(w io.Writer, st term.Style, rows []nativeServerView) {
 		}
 	}
 	tiersTable(w, st, []string{colHarness, colName, colScope, colStatus, "OWNER", "COMMAND OR URL", colPath}, table)
-	var notes []string
+	var notes, ignored []string
 	for _, v := range rows {
 		if line := pathCell(v.Path, v.Key) + ": " + v.Note; v.Note != "" && !slices.Contains(notes, line) {
 			notes = append(notes, line)
+		}
+		if line := pathCell(v.Path, v.Key) + ": " + v.IgnoredReason; v.IgnoredReason != "" && !slices.Contains(ignored, line) {
+			ignored = append(ignored, line)
 		}
 	}
 	indent(w, func(w io.Writer) {
 		for _, n := range notes {
 			fmt.Fprintf(w, "  %snote: %s%s\n", st.D, n, st.O)
+		}
+		for _, n := range ignored {
+			fmt.Fprintf(w, "  %signored: %s%s\n", st.D, n, st.O)
 		}
 		fmt.Fprintf(w, "  %s%s%s\n", st.D, filesOnlyNote, st.O)
 	})
@@ -260,6 +282,9 @@ func nativeOnlyServer(row nativeRow) mcpShowServer {
 	s := mcpServerView{
 		Name: v.Name, Scope: "native " + v.Harness + " " + v.Scope, Workspace: v.Path, Transport: v.Transport,
 		Command: v.Command, Args: v.Args, URL: v.URL, Env: v.Env, Headers: v.Headers, Harnesses: []string{v.Harness},
+	}
+	if v.Status == nativeIgnored {
+		s.Scope += " (ignored)"
 	}
 	if row.srv.ClientID != "" {
 		s.OAuth = &mcpOAuthView{ClientID: apply.RedactedMark}

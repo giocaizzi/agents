@@ -511,7 +511,7 @@ func (d Deps) showMCPServer(r *config.Resolved, nv *nativeView, name string, asJ
 		native = onlyNamed(nativeServerRows(nv.layers, nv.secrets), name)
 	}
 	if len(found) == 0 && len(native) > 0 {
-		found = append(found, nativeOnlyServer(native[0]))
+		found = append(found, nativeOnlyServer(firstEffective(native)))
 	}
 	if len(found) == 0 {
 		return d.fail("mcp show", fmt.Errorf("unknown server %q: run agents mcp list to see the configured servers", sanitize(name)))
