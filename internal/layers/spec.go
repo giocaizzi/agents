@@ -70,6 +70,7 @@ type Spec struct {
 	Note string
 }
 
+//nolint:gochecknoglobals // immutable tables
 var (
 	mcpServers = [][]string{{"mcpServers"}}
 	codexMCP   = [][]string{{"mcp_servers"}}
@@ -97,6 +98,8 @@ const (
 // documentation (sources in docs/parity.md, "Local overrides"). User paths
 // match the files agents writes (internal/harness), so a home override such as
 // CODEX_HOME is not followed, as apply does not follow it.
+//
+//nolint:gochecknoglobals,goconst // immutable table; harness and path names repeat by design
 var specs = []Spec{
 	// Claude Code: user < project < local < managed; MCP by name: user <
 	// project < local, a whole entry wins, fields are not merged.
