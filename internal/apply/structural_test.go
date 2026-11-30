@@ -137,7 +137,7 @@ func TestSensitiveOutsideStringScalarsRedacted(t *testing.T) {
 // A live value at a secret position (an env or headers leaf) that is not a
 // string prints in clear on the - side when it is not itself a known secret:
 // the previous token of a rotation, or a literal under 8 characters. The
-// scalar mask ignores the path, and TOML dates are never visited.
+// scalar mask marks any scalar at a secret position, TOML dates included.
 func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 	t.Parallel()
 	server := func(root, val string) map[string]any {
@@ -171,9 +171,8 @@ func TestNonStringAtSecretPositionRedacted(t *testing.T) {
 		},
 	}
 	for _, tc := range cases {
-		t.Run("xfail: "+tc.name, func(t *testing.T) {
+		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			t.Skip("xfail: the scalar mask does not mark non-string values at a secret position")
 			dir := t.TempDir()
 			path := filepath.Join(dir, tc.file)
 			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {

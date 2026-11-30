@@ -38,7 +38,8 @@ type tomlScalar struct {
 // collectTOMLScalars appends the scalars under the value node n, at path.
 func collectTOMLScalars(n *unstable.Node, path []string, out *[]tomlScalar) {
 	switch n.Kind { //nolint:exhaustive // a table or a comment is no scalar
-	case unstable.Integer, unstable.Float, unstable.Bool:
+	case unstable.Integer, unstable.Float, unstable.Bool,
+		unstable.LocalDate, unstable.LocalTime, unstable.LocalDateTime, unstable.DateTime:
 		if n.Raw.Length > 0 {
 			start := int(n.Raw.Offset)
 			*out = append(*out, tomlScalar{path: path, start: start, end: start + int(n.Raw.Length), value: string(n.Data), other: true})

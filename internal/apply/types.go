@@ -101,8 +101,8 @@ func (t Target) Redact(text string) string {
 	}
 	set := newSecretSet(slices.Concat(t.Literal, t.Sensitive, secretValues(doc)), t.Sensitive)
 	out, err := maskText(t.Format, text, scalarMasker{
-		scalar: func(_ []string, raw string) string {
-			if set.Known(raw) {
+		scalar: func(path []string, raw string) string {
+			if SecretPath(path) || set.Known(raw) {
 				return redactedMark
 			}
 			return ""

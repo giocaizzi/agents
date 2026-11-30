@@ -109,11 +109,11 @@ func (d *diffMasker) masker(old bool) scalarMasker {
 			}
 			return ""
 		},
-		scalar: func(_ []string, raw string) string {
+		scalar: func(path []string, raw string) string {
 			switch {
-			case old && d.retired[raw]:
+			case old && (d.retired[raw] || SecretPath(path) && d.migrated(path)):
 				return removedMark
-			case d.exact[raw] || d.set.Known(raw):
+			case SecretPath(path) || d.exact[raw] || d.set.Known(raw):
 				return redactedMark
 			}
 			return ""
