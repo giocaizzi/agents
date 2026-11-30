@@ -21,7 +21,7 @@ func TestShortExpandedSecretsRedacted(t *testing.T) {
 			"[mcp.servers.remote]\nurl = \"https://h.example.com/mcp?k=${SHORT}\"\n"
 	}
 	for _, h := range []string{"claude", "copilot", "vscode", "codex", "opencode", "pi", "omp", "antigravity"} {
-		t.Run("xfail: "+h, func(t *testing.T) {
+		t.Run(h, func(t *testing.T) {
 			t.Parallel()
 			e := newStdEnv(t, "")
 			env := map[string]string{"HOME": e.home, "SHORT": short}
@@ -43,9 +43,8 @@ func TestShortExpandedSecretsRedacted(t *testing.T) {
 // positions nor the args/URL rule know the mcp.<name> table.
 func TestOpenCodeLegacyLayoutSecretsRedacted(t *testing.T) {
 	t.Parallel()
-	t.Run("xfail: legacy mcp.<name> entries", func(t *testing.T) {
+	t.Run("legacy mcp.<name> entries", func(t *testing.T) {
 		t.Parallel()
-		t.Skip("xfail: SecretPath and substringPath do not cover opencode's legacy mcp.<name> table, and the moved values count as kept, not retired")
 		e := newStdEnv(t, "")
 		dir := filepath.Join(e.home, ".config", "opencode")
 		if err := os.MkdirAll(dir, 0o700); err != nil {

@@ -5,7 +5,8 @@ import "slices"
 // SecretPath reports whether the key path of a native file addresses a value
 // that holds a secret: a leaf of the env or headers table of an MCP server,
 // or its OAuth client id, in any of the shapes the native files use (a server
-// table under mcpServers, mcp_servers or servers).
+// table under mcpServers, mcp_servers, servers or, in opencode's legacy
+// layout, mcp itself).
 func SecretPath(path []string) bool {
 	for i, key := range path {
 		if !isServerTable(key) {
@@ -26,9 +27,10 @@ func SecretPath(path []string) bool {
 }
 
 // isServerTable reports whether key names a table of MCP servers in a native
-// file: the server name follows it.
+// file: the server name follows it. opencode's legacy layout holds the servers
+// straight under mcp.
 func isServerTable(key string) bool {
-	return key == "mcpServers" || key == "mcp_servers" || key == "servers"
+	return key == "mcpServers" || key == "mcp_servers" || key == "servers" || key == "mcp"
 }
 
 // walkSecrets calls visit with the path and value of every string leaf at a

@@ -18,6 +18,8 @@ func TestSecretPath(t *testing.T) {
 		{[]string{"mcpServers", "a", "oauth", "clientId"}, true},
 		{[]string{"mcp_servers", "a", "oauth", "client_id"}, true},
 		{[]string{"servers", "a", "oauthClientId"}, true},
+		{[]string{"mcp", "a", "environment", "K"}, true},
+		{[]string{"mcp", "a", "headers", "K"}, true},
 		{[]string{"mcpServers", "a", "type"}, false},
 		{[]string{"mcpServers", "a", "oauth", "callbackPort"}, false},
 		{[]string{"permissions", "env", "K"}, false},

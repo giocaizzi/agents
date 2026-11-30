@@ -59,6 +59,7 @@ type diffMasker struct {
 	secretAt       func(path []string, v string) string // substring masking by position
 	isManaged      func(path []string) bool
 	retired, exact map[string]bool
+	legacy         [][]string
 	oldDoc, newDoc *Object
 }
 
@@ -72,7 +73,7 @@ func newDiffMasker(t Target, managed [][]string, oldDoc, newDoc *Object) *diffMa
 		isManaged: func(path []string) bool {
 			return slices.ContainsFunc(managed, func(m []string) bool { return hasPrefixPath(path, m) })
 		},
-		retired: toSet(retired), exact: toSet(rotated),
+		retired: toSet(retired), exact: toSet(rotated), legacy: t.Legacy,
 		oldDoc: oldDoc, newDoc: newDoc,
 	}
 }
@@ -109,6 +110,8 @@ func (d *diffMasker) masker(old bool) scalarMasker {
 			switch {
 			case SecretPath(path):
 				switch {
+				case old && d.migrated(path):
+					return removedMark, true
 				case d.changed(path) && !old:
 					return changedMark, true
 				case old && !d.changed(path) && d.retired[v]:
@@ -123,6 +126,13 @@ func (d *diffMasker) masker(old bool) scalarMasker {
 			return d.secretAt(path, v), false
 		},
 	}
+}
+
+// migrated reports whether path is held by a legacy entry that the change
+// deletes: its values move to the new layout, so on the old side they retire.
+func (d *diffMasker) migrated(path []string) bool {
+	return getPath(d.newDoc, path) == nil &&
+		slices.ContainsFunc(d.legacy, func(l []string) bool { return hasPrefixPath(path, l) })
 }
 
 // secretValues returns the strings of doc at a secret position.
