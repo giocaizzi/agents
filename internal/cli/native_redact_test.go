@@ -2,6 +2,7 @@ package cli
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/giocaizzi/agents/internal/apply"
@@ -54,6 +55,60 @@ func TestRedactNativeArgs(t *testing.T) {
 			t.Parallel()
 			if got := redactNativeArgs(tt.in, secrets); !slices.Equal(got, tt.want) {
 				t.Errorf("redactNativeArgs(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+		})
+	}
+}
+
+// Review round 2: credentials that still print from native files. Each
+// subtest is an x-failure: remove its t.Skip once redaction covers the form.
+func TestXFailNativeRedactionGaps(t *testing.T) {
+	t.Parallel()
+	const secret = "sk-review2-secret"
+	secrets := apply.NewSecretSet(nil)
+	urls := []struct{ name, in string }{
+		// url.Parse fails, so the whole URL falls back to secrets.Mask and the
+		// userinfo prints. WHATWG URL parsers (Node) accept these, so a harness
+		// would connect with them.
+		{"unparseable percent in password", "https://user:50%off-" + secret + "@mcp.example.com/mcp"},
+		{"unparseable space in password", "https://user:pa ss-" + secret + "@mcp.example.com/mcp"},
+		{"unparseable IPv6 host", "https://user:" + secret + "@[::1/mcp"},
+		// Parses with an opaque part: User is nil and String() keeps it.
+		{"opaque userinfo", "https:user:" + secret + "@mcp.example.com/mcp"},
+		// A query part without "=" is kept whole.
+		{"bare query token", "https://mcp.example.com/mcp?" + secret},
+	}
+	for _, tt := range urls {
+		t.Run("xfail: URL "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: redactNativeURL prints the credential of this URL form")
+			if got := redactNativeURL(tt.in, secrets); strings.Contains(got, secret) {
+				t.Errorf("redactNativeURL(%q) = %q, prints the secret", tt.in, got)
+			}
+		})
+	}
+	args := []struct {
+		name string
+		in   []string
+	}{
+		// mcp-remote and similar bridges take the server URL as an arg; it is
+		// not redacted like the url field.
+		{"URL arg query", []string{"-y", "mcp-remote", "https://mcp.example.com/sse?api_key=" + secret}},
+		{"URL arg userinfo", []string{"mcp-remote", "https://user:" + secret + "@mcp.example.com/sse"}},
+		{"URL inline flag", []string{"--url=https://mcp.example.com/sse?token=" + secret}},
+		// A NAME=value arg whose name is secret-like (docker -e, env).
+		{"env assignment", []string{"run", "-e", "GITHUB_PERSONAL_ACCESS_TOKEN=" + secret, "img"}},
+		// An Authorization header value passed as an arg.
+		{"authorization header arg", []string{"--header", "Authorization: Bearer " + secret}},
+		// Flag and value in one arg, space separated.
+		{"flag and value in one arg", []string{"--token " + secret}},
+	}
+	for _, tt := range args {
+		t.Run("xfail: args "+tt.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: redactNativeArgs prints the credential of this arg form")
+			if got := redactNativeArgs(tt.in, secrets); strings.Contains(strings.Join(got, " "), secret) {
+				t.Errorf("redactNativeArgs(%q) = %q, prints the secret", tt.in, got)
 			}
 		})
 	}

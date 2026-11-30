@@ -166,8 +166,11 @@ func TestLayersNeverWrites(t *testing.T) {
 	}
 	re := regexp.MustCompile(`\bos\.(WriteFile|Create|Remove|RemoveAll|Rename|Mkdir|MkdirAll|Symlink|Chmod|Chtimes)\b`)
 	// os.OpenFile is how a file is opened read-only without following a
-	// symlink; it counts as a write only with a write flag on the same line.
-	openWrite := regexp.MustCompile(`\bos\.OpenFile\b.*\bO_(WRONLY|RDWR|CREATE|APPEND|TRUNC)\b`)
+	// symlink: it must name O_RDONLY on its line, and no write flag may
+	// appear anywhere (a call split over lines cannot hide one).
+	writeFlag := regexp.MustCompile(`\bO_(WRONLY|RDWR|CREATE|APPEND|TRUNC|EXCL)\b`)
+	openFile := regexp.MustCompile(`\bos\.OpenFile\b`)
+	readOnly := regexp.MustCompile(`\bos\.O_RDONLY\b`)
 	checked := 0
 	for _, f := range files {
 		if strings.HasSuffix(f, "_test.go") {
@@ -179,7 +182,7 @@ func TestLayersNeverWrites(t *testing.T) {
 		}
 		checked++
 		for i, line := range strings.Split(string(data), "\n") {
-			if re.MatchString(line) || openWrite.MatchString(line) {
+			if re.MatchString(line) || writeFlag.MatchString(line) || (openFile.MatchString(line) && !readOnly.MatchString(line)) {
 				t.Errorf("internal/layers is display-only and must not write: %s:%d: %s", filepath.Base(f), i+1, strings.TrimSpace(line))
 			}
 		}
