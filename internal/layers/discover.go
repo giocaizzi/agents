@@ -136,15 +136,17 @@ func worktreeMain(root string) (string, bool) {
 
 // readSmall returns the first line of a small regular file, "" on any failure.
 func readSmall(path string) string {
-	info, err := os.Lstat(path)
-	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGitFile {
-		return ""
-	}
-	f, err := os.Open(path) //nolint:gosec // G304: a git metadata file next to the project
-	if err != nil {
+	// The same refusal as a native file: no symlink, no blocking open, and
+	// the checks run on the descriptor, not the path.
+	f, fail := openNoFollow(path)
+	if fail != nil {
 		return ""
 	}
 	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || !info.Mode().IsRegular() || info.Size() > maxGitFile {
+		return ""
+	}
 	data, err := io.ReadAll(io.LimitReader(f, maxGitFile))
 	if err != nil {
 		return ""
