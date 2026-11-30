@@ -10,6 +10,7 @@ Go CLI that installs selected harness CLIs and writes the native files of every 
 - `internal/harness/`: renders the resolved config into apply targets per harness (`claude.go`, `copilot.go`, ...), model tiers (`tiers.go`) and workspace MCP files.
 - `internal/harnesscli/`: CLI recipes, detection, install/remove planning and execution, and `install.json` ownership state. Generated method/path reference: [docs/install.md](docs/install.md); removal boundary: [docs/design.md](docs/design.md#install-state-only-removal).
 - `internal/apply/`: the engine that merges managed keys into live files, keeps the state manifest, diffs and refuses symlinks.
+- `internal/layers/`: display-only discovery of the native files each harness reads at managed, user, project and local level (`spec.go` is the table); imported only by `internal/cli`. Reference: [docs/parity.md](docs/parity.md#local-overrides).
 - `internal/instructions/`: layered instruction templates (profile x harness cells).
 - `internal/cli/`: commands and the help tree (`help.go`). Procedures: [docs/cli.md](docs/cli.md).
 - `internal/mcpsync/`: `.mcp.json` parsing, `mcp add` and the native MCP file shapes.
@@ -28,6 +29,7 @@ Go CLI that installs selected harness CLIs and writes the native files of every 
 - **Adding a config key**: a field in `internal/config/model.go`, a row in `internal/feature/table.go` (a cell per harness: rendered, unsupported or planned), the renderer in `internal/harness/`, then regenerate: `go test ./internal/config -run TestSchemaDrift -update` (schema) and `go test ./internal/feature -run Drift -update` (`docs/features.md`). The completeness, coverage and drift tests fail otherwise. Never edit `docs/features.md` or `schema/config.schema.json` by hand.
 - **Output**: every user-facing screen uses `internal/term` helpers, has a golden test, and offers `-json` when it reports data; see `docs/cli.md` Output.
 - **No project config.** Nothing reads an `agents.toml` from the working directory; do not add it back (trust: [docs/design.md](docs/design.md#project-config-is-not-read)).
+- **Native files are display-only.** `internal/layers` reads harness files from the working directory for `mcp list`/`mcp show`/`harness show`; it never writes and nothing else imports it: [docs/design.md](docs/design.md#native-files-are-displayed-never-read-as-config).
 - **Deletion only through the manifest.** The apply engine removes only keys it recorded in its state manifest; see [docs/design.md](docs/design.md#manifest-only-deletion).
 - **Removal only through install state.** Remove harness CLIs only when `install.json` records an agents installation and ownership still holds. Never adopt or remove user-installed CLIs, follow links during removal, or delete harness config homes; see [docs/design.md](docs/design.md#install-state-only-removal).
 

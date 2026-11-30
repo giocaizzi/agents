@@ -90,9 +90,10 @@ To install a CLI without changing selection, run `agents harness install -n code
 | `check` | validate the config (`-live` also compares the native files) |
 | `render`, `apply` | print native targets or install CLIs and write files (`apply -n` previews; `-prune` removes deselected agents-installed CLIs) |
 | `config` | inspect (`show`), scaffold (`init`), JSON Schema (`schema`) and feature matrix (`features`) |
-| `harness` | CLI status, explicit install and install-state-only removal |
+| `harness` | CLI status, explicit install and install-state-only removal; `show` also lists the native files and settings a harness reads from the current directory |
 | `prompt` | edit, show and check instruction layers |
 | `mcp sync`, `mcp add` | write workspace MCP files |
+| `mcp list`, `mcp show` | list MCP servers, including the native files each harness reads from the current directory and which one wins |
 | `plugins` | list, update and prune plugins |
 | `models`, `usage`, `doctor` | model tiers and catalog, provider quota, advice |
 

@@ -49,6 +49,12 @@ State is saved atomically after each completed action and refuses to overwrite a
 
 0.2 searched the working directory for an `agents.toml`. 0.3 does not: `agents apply` writes into the home directory, including permission rules and commands, so letting a cloned repository change those would let untrusted content widen an agent's permissions. Everything comes from the user's own file, `[os.<goos>]` and profile overlays, and the environment. Per-project MCP servers are an explicit user decision instead: `mcp.workspaces` in the user config.
 
+### Native files are displayed, never read as config
+
+`mcp list`, `mcp show` and `harness show` read the native files that every selected harness reads from the working directory up to the project root, for display only. Nothing from them enters the resolved config, the renderers or apply, and they are never written. The harness already reads these files from the same directory, so showing them grants no trust; it lets the user see an override a repository brings (a project `.mcp.json`, a local settings file). This is why it is not the project config the section above refuses: that rule keeps a repository from steering what `apply` writes, and nothing here steers it.
+
+Two tests in `internal/arch` enforce the boundary: `internal/layers` is imported only by `internal/cli`, and no non-test file of `internal/layers` calls a file-writing API. A symlink is reported and not followed, a file over 4 MiB is not read, and settings values are never printed (keys and their source file only). The hierarchy of each harness and its sources are in [parity.md](parity.md#local-overrides); the commands are in [cli.md](cli.md#mcp).
+
 ### Workspace files keep references
 
 Workspace MCP files are written inside repositories and usually committed, so they never hold an expanded `${VAR}`. The reference stays where the harness expands it itself; for a harness that does not, the server is skipped with a warning. User-level files get expanded values, created `0600`, and diffs redact them.
