@@ -1,0 +1,24 @@
+  Layers
+    SCOPE    STATUS   KEYS  AGENTS  SERVERS  PATH
+    user     found    0     0       1        /home/acme/.claude.json
+    project  found    0     0       2        /p/.mcp.json
+    local    missing  —     —       —        /p/.claude/settings.local.json
+    project  invalid  0     0       0        /p/.claude/settings.json
+    user     found    2     1       0        /home/acme/.claude/settings.json
+    note: /p/.mcp.json: servers need approval in an interactive session
+    error: /p/.claude/settings.json: line 1: bad
+
+  Settings
+    KEY    SCOPE  OWNER   ALSO SET IN   PATH
+    model  local  user    project,user  /p/.claude/settings.local.json
+    env    user   agents  —             /u
+
+  Layers
+    HARNESS  SCOPE    STATUS   PATH
+    claude   user     found    /home/acme/.claude.json
+    claude   project  found    /p/.mcp.json
+    claude   local    missing  /p/.claude/settings.local.json
+    claude   project  invalid  /p/.claude/settings.json
+    claude   user     found    /home/acme/.claude/settings.json
+    note: /p/.mcp.json: servers need approval in an interactive session
+    error: /p/.claude/settings.json: line 1: bad

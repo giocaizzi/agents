@@ -18,6 +18,10 @@ const (
 	sourceHarnessDefault = "harness default"
 	colHarness           = "HARNESS"
 	colSource            = "SOURCE"
+	colPath              = "PATH"
+	colName              = "NAME"
+	colScope             = "SCOPE"
+	colStatus            = "STATUS"
 )
 
 // sessionRow is the session model of one harness: -json shape and screen row.

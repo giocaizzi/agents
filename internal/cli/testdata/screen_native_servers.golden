@@ -1,0 +1,10 @@
+  Working directory
+    dir   /p
+    root  /p
+
+    HARNESS  NAME    SCOPE    STATUS     OWNER   COMMAND OR URL                          PATH
+    claude   remote  project  effective  user    https://example.com/mcp?key=«redacted»  /p/.mcp.json
+    claude   shared  project  effective  user    npx -y --token=«redacted»               /p/.mcp.json
+    claude   shared  user     shadowed   agents  user-shared                             /home/acme/.claude.json
+    note: /p/.mcp.json: servers need approval in an interactive session
+    files only: flags, environment and policy are not shown

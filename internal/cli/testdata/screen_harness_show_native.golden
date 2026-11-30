@@ -1,0 +1,10 @@
+agents harness show  claude, codex
+
+  Harness
+  none
+
+  Install
+  enabled  true  default
+
+  Layers
+  none
