@@ -59,7 +59,7 @@ func schemeEnd(raw string) int {
 	if i := strings.Index(raw, "://"); i > 0 {
 		return i + 3
 	}
-	for i := 0; i < len(raw); i++ {
+	for i := range len(raw) {
 		c := raw[i]
 		switch {
 		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z':
