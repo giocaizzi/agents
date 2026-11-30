@@ -133,3 +133,63 @@ func TestSensitiveOutsideStringScalarsRedacted(t *testing.T) {
 		})
 	}
 }
+
+// A live value at a secret position (an env or headers leaf) that is not a
+// string prints in clear on the - side when it is not itself a known secret:
+// the previous token of a rotation, or a literal under 8 characters. The
+// scalar mask ignores the path, and TOML dates are never visited.
+func TestNonStringAtSecretPositionRedacted(t *testing.T) {
+	t.Parallel()
+	server := func(root, val string) map[string]any {
+		return map[string]any{root: map[string]any{"s": map[string]any{"command": "x", "env": map[string]any{"PIN": val}}}}
+	}
+	cases := []struct {
+		name, file, live, old string
+		f                     Format
+		managed               map[string]any
+		tg                    Target
+	}{
+		{
+			"json number rotated", "c.json", `{"mcpServers":{"s":{"command":"x","env":{"PIN":12345678}}}}`, "12345678", JSON,
+			server("mcpServers", "new-pin-999999"),
+			Target{Sensitive: []string{"new-pin-999999"}},
+		},
+		{
+			"json number short literal", "c.json", `{"mcpServers":{"s":{"command":"x","env":{"PIN":4321}}}}`, "4321", JSON,
+			server("mcpServers", "4321"),
+			Target{Literal: []string{"4321"}},
+		},
+		{
+			"toml integer rotated", "c.toml", "[mcp_servers.s]\ncommand = 'x'\n[mcp_servers.s.env]\nPIN = 12345678\n", "12345678", TOML,
+			server("mcp_servers", "new-pin-999999"),
+			Target{Sensitive: []string{"new-pin-999999"}},
+		},
+		{
+			"toml date", "c.toml", "[mcp_servers.s]\ncommand = 'x'\n[mcp_servers.s.env]\nPIN = 1979-05-27\n", "1979-05-27", TOML,
+			server("mcp_servers", "n"),
+			Target{Literal: []string{"n"}},
+		},
+	}
+	for _, tc := range cases {
+		t.Run("xfail: "+tc.name, func(t *testing.T) {
+			t.Parallel()
+			t.Skip("xfail: the scalar mask does not mark non-string values at a secret position")
+			dir := t.TempDir()
+			path := filepath.Join(dir, tc.file)
+			if err := os.WriteFile(path, []byte(tc.live), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			e := engineIn(dir)
+			e.DryRun = true
+			tg := tc.tg
+			tg.Path, tg.Format, tg.Managed = path, tc.f, tc.managed
+			res := runOne(t, e, tg)
+			if res.Err != nil {
+				t.Fatal(res.Err)
+			}
+			if strings.Contains(res.Diff, tc.old) {
+				t.Errorf("diff leaks %q:\n%s", tc.old, res.Diff)
+			}
+		})
+	}
+}
