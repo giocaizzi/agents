@@ -110,9 +110,9 @@ func (m Manager) opencodeTarget() string {
 // opencodeVersion compares what the checkout's opencode installer copies and
 // links into the opencode config with the checkout. The links are the
 // installer's server stubs (plugins/*.js) and TUI plugin directories
-// (plugins/*/tui.js). It returns "" when the
-// plugin is not installed or does not apply, VersionOutdated when an item is
-// missing or a copy differs, and the checkout's version otherwise.
+// (plugins/*/tui.js). It returns "" when the plugin is not installed or does
+// not apply, VersionOutdated when an item is missing or a copy differs, and
+// the checkout's version otherwise.
 func (m Manager) opencodeVersion(plugin string) string {
 	if m.HarnessDir == "" {
 		return ""
