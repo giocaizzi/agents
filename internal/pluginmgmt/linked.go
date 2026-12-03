@@ -108,7 +108,9 @@ func (m Manager) opencodeTarget() string {
 }
 
 // opencodeVersion compares what the checkout's opencode installer copies and
-// links into the opencode config with the checkout. It returns "" when the
+// links into the opencode config with the checkout. The links are the
+// installer's server stubs (plugins/*.js) and TUI plugin directories
+// (plugins/*/tui.js). It returns "" when the
 // plugin is not installed or does not apply, VersionOutdated when an item is
 // missing or a copy differs, and the checkout's version otherwise.
 func (m Manager) opencodeVersion(plugin string) string {
@@ -131,23 +133,16 @@ func (m Manager) opencodeVersion(plugin string) string {
 			differs = true
 		}
 	}
-	links := []struct {
-		hook  string
-		files func() []string
-	}{
-		{"opencode.mjs", func() []string {
-			files, _ := filepath.Glob(filepath.Join(target, "plugins", "*.js"))
-			return files
-		}},
-		{"opencode-tui.mjs", func() []string { return []string{filepath.Join(target, "tui.json")} }},
-	}
-	for _, l := range links {
-		if _, err := os.Stat(filepath.Join(src, "hooks", l.hook)); err != nil {
+	stubs, _ := filepath.Glob(filepath.Join(target, "plugins", "*.js"))
+	tuiStubs, _ := filepath.Glob(filepath.Join(target, "plugins", "*", "tui.js"))
+	stubs = append(stubs, tuiStubs...)
+	for _, hook := range []string{"opencode.mjs", "opencode-tui.mjs"} {
+		if _, err := os.Stat(filepath.Join(src, "hooks", hook)); err != nil {
 			continue
 		}
 		total++
-		needle := "/plugins/" + plugin + "/hooks/" + l.hook
-		if slices.ContainsFunc(l.files(), func(f string) bool { return fileContains(f, needle) }) {
+		needle := "/plugins/" + plugin + "/hooks/" + hook
+		if slices.ContainsFunc(stubs, func(f string) bool { return fileContains(f, needle) }) {
 			present++
 		}
 	}

@@ -27,7 +27,7 @@ func writeTree(t *testing.T, root string, files map[string]string) {
 	}
 }
 
-// registryFixture builds a checkout with three plugins and returns its path.
+// registryFixture builds a checkout with several plugins and returns its path.
 func registryFixture(t *testing.T) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "checkout")
@@ -40,6 +40,8 @@ func registryFixture(t *testing.T) string {
 		"plugins/guard/.claude-plugin/plugin.json":      `{"version": "2.0.0"}`,
 		"plugins/hud/hooks/opencode-tui.mjs":            "export {}",
 		"plugins/hud/.claude-plugin/plugin.json":        `{"version": "3.0.0"}`,
+		"plugins/sounds/hooks/opencode.mjs":             "export {}",
+		"plugins/sounds/.claude-plugin/plugin.json":     `{"version": "5.0.0"}`,
 		"plugins/bare/commands/c.md":                    "nothing for opencode",
 		"plugins/bare/.claude-plugin/plugin.json":       `{"version": "4.0.0"}`,
 		"plugins/unversioned/hooks/opencode.mjs":        "export {}",
@@ -163,8 +165,20 @@ func TestOpencodeVersion(t *testing.T) {
 			target: map[string]string{"plugins/other.js": "import \"file:///any/where/plugins/other/hooks/opencode.mjs\";"},
 		},
 		{
-			name: "hud in tui.json", plugin: "hud", wantVersion: "3.0.0",
+			name: "hud TUI plugin dir", plugin: "hud", wantVersion: "3.0.0",
+			target: map[string]string{"plugins/giocaizzi-hud/tui.js": `export { default } from "file:///any/where/plugins/hud/hooks/opencode-tui.mjs"`},
+		},
+		{
+			name: "sounds TUI plugin dir", plugin: "sounds", wantVersion: "5.0.0",
+			target: map[string]string{"plugins/giocaizzi-sounds/tui.js": `export { default } from "file:///any/where/plugins/sounds/hooks/opencode.mjs"`},
+		},
+		{
+			name: "hud only in old tui.json", plugin: "hud", wantVersion: "",
 			target: map[string]string{"tui.json": `{"plugin": ["file:///any/where/plugins/hud/hooks/opencode-tui.mjs"]}`},
+		},
+		{
+			name: "TUI dir of another plugin", plugin: "hud", wantVersion: "",
+			target: map[string]string{"plugins/giocaizzi-other/tui.js": `export { default } from "file:///any/where/plugins/other/hooks/opencode-tui.mjs"`},
 		},
 		{
 			name: "unversioned stub", plugin: "unversioned", wantVersion: "linked",
